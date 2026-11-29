@@ -1,7 +1,7 @@
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import { expect, test } from "vitest";
 import { slim, transcriptMessages } from "../src/kernel/memory/transcript.ts";
-import { auto, reply, reset, toolResult, you } from "./history-helpers.ts";
+import { auto, reset, silentReply, told, toolResult, userMessageResult, you } from "./history-helpers.ts";
 
 /** Every entry of `entries` slimmed, the dropped ones left out. */
 const slimAll = (entries: readonly EntryRecord[]) => entries.flatMap((e) => slim(e) ?? []);
@@ -13,11 +13,11 @@ function derive(entries: readonly EntryRecord[]) {
   return messages;
 }
 
-test("user, reply and tool traffic become one you and one japa message", () => {
+test("user, message_user and tool traffic become one you and one japa message", () => {
   const messages = derive([
     you(1, "clean up the server", 1000),
-    ...reply(2, "Starting it.", 2000, [{ name: "job_start", args: { title: "Cleanup" }, result: "Started job 68." }]),
-    ...reply(4, "Job 68 is running.", 3000),
+    ...told(2, "Starting it.", 2000, [{ name: "job_start", args: { title: "Cleanup" }, result: "Started job 68." }]),
+    ...told(5, "Job 68 is running.", 3000),
   ]);
   expect(messages).toEqual([
     { id: 1, kind: "you", text: "clean up the server", at: 1000 },
@@ -25,14 +25,14 @@ test("user, reply and tool traffic become one you and one japa message", () => {
   ]);
 });
 
-test("read-only calls are left out of did", () => {
+test("read-only calls and message_user itself are left out of did", () => {
   const [, japa] = derive([
     you(1, "what's running?", 1000),
-    ...reply(2, "", 2000, [
+    ...silentReply(2, "checking silently", 2000, [
       { name: "read", args: { path: "/x" }, result: "FILE" },
       { name: "job_list", args: {}, result: "job 68: running" },
     ]),
-    ...reply(5, "Job 68 is running.", 3000),
+    ...told(5, "Job 68 is running.", 3000),
   ]);
   expect(japa).toEqual({ id: 2, kind: "japa", text: "Job 68 is running.", at: 2000 });
   expect(japa!.did).toBeUndefined();
@@ -41,7 +41,7 @@ test("read-only calls are left out of did", () => {
 test("did lists every changing call, and is cut to 160 characters", () => {
   const [, japa] = derive([
     you(1, "go", 1000),
-    ...reply(2, "Done.", 2000, [
+    ...told(2, "Done.", 2000, [
       { name: "job_message", args: { id: 68, text: "and maria" } },
       { name: "schedule_add", args: { cron: "0 9 * * *" }, result: "Added Schedule 10." },
       { name: "page_write", args: { title: "Server", text: "…" } },
@@ -51,19 +51,29 @@ test("did lists every changing call, and is cut to 160 characters", () => {
 
   const [, long] = derive([
     you(1, "go", 1000),
-    ...reply(2, "Done.", 2000, [{ name: "page_write", args: { title: "x".repeat(300) } }]),
+    ...told(2, "Done.", 2000, [{ name: "page_write", args: { title: "x".repeat(300) } }]),
   ]);
   expect(long!.did!.length).toBe(160);
   expect(long!.did!.startsWith("did: page_write xxx")).toBe(true);
 });
 
-test("a run with no assistant text gives no message", () => {
+test("a silent run with no actions gives no message; with changing actions it records (silent) and did", () => {
   expect(
     derive([
       you(1, "go", 1000),
-      ...reply(2, "", 2000, [{ name: "job_start", args: { title: "Cleanup" }, result: "Started job 68." }]),
+      ...silentReply(2, "internal thought only", 2000, [{ name: "job_list", args: {}, result: "none" }]),
     ]),
   ).toEqual([{ id: 1, kind: "you", text: "go", at: 1000 }]);
+
+  expect(
+    derive([
+      you(1, "go", 1000),
+      ...silentReply(2, "starting quietly", 2000, [{ name: "job_start", args: { title: "Cleanup" }, result: "Started job 68." }]),
+    ]),
+  ).toEqual([
+    { id: 1, kind: "you", text: "go", at: 1000 },
+    { id: 2, kind: "japa", text: "(silent)", at: 2000, did: "did: job_start Cleanup (job 68)" },
+  ]);
 });
 
 test("automated inputs are auto with their job", () => {
@@ -119,12 +129,12 @@ test("resets and compactions are skipped, and missing timestamps inherit", () =>
   expect(
     derive([
       you(1, "first"),
-      ...reply(2, "One."),
-      reset(3),
+      ...told(2, "One."),
+      reset(4),
       compaction,
       system,
       you(6, "second", 5000),
-      ...reply(7, "Two."),
+      ...told(7, "Two."),
     ]),
   ).toEqual([
     { id: 1, kind: "you", text: "first", at: 0 },
@@ -134,43 +144,32 @@ test("resets and compactions are skipped, and missing timestamps inherit", () =>
   ]);
 });
 
-/** A run's assistant message with `text` that stopped for `stopReason`. */
-const stopped = (id: number, text: string, at: number, stopReason: string): EntryRecord => {
-  const [entry] = reply(id, text, at);
-  return { ...entry!, model: [{ ...entry!.model![0]!, stopReason }] } as unknown as EntryRecord;
-};
-
-test("an aborted or errored partial is dropped when a later message in the run has text", () => {
+test("aborted or errored plain assistant text is ignored; successful message_user is kept", () => {
+  const [partial] = silentReply(2, "The summary is: half", 2000);
+  const aborted = {
+    ...partial!,
+    model: [{ ...partial!.model![0]!, stopReason: "error" }],
+  } as unknown as EntryRecord;
   expect(
     derive([
       you(1, "summarise it", 1000),
-      stopped(2, "The summary is: half", 2000, "error"),
-      stopped(3, "The summ", 2500, "aborted"),
-      stopped(4, "The summary is: whole.", 3000, "stop"),
+      aborted,
+      ...told(3, "The summary is: whole.", 3000),
     ]),
   ).toEqual([
     { id: 1, kind: "you", text: "summarise it", at: 1000 },
     { id: 2, kind: "japa", text: "The summary is: whole.", at: 2000 },
   ]);
+});
 
-  // With nothing after it, the partial is all the user saw, so it stays; so does text before it.
-  expect(
-    derive([
-      you(1, "go", 1000),
-      stopped(2, "Starting.", 2000, "toolUse"),
-      stopped(3, "Half a repl", 3000, "aborted"),
-    ]),
-  ).toEqual([
-    { id: 1, kind: "you", text: "go", at: 1000 },
-    { id: 2, kind: "japa", text: "Starting.\nHalf a repl", at: 2000 },
-  ]);
-
-  // A later message with no text doesn't replace it.
-  expect(
-    derive([you(1, "go", 1000), stopped(2, "Half", 2000, "error"), ...reply(3, "", 3000, [{ name: "job_list", args: {} }])]),
-  ).toEqual([
-    { id: 1, kind: "you", text: "go", at: 1000 },
-    { id: 2, kind: "japa", text: "Half", at: 2000 },
+test("isProactive classifies [foo] human inputs as you while automated inputs remain auto", () => {
+  const entries = [
+    you(1, "[foo] my bracketed question", 1000),
+    auto(2, '[job 68 "Cleanup" done] done', 2000),
+  ];
+  expect(transcriptMessages(entries, (id) => id === 2)).toEqual([
+    { id: 1, kind: "you", text: "[foo] my bracketed question", at: 1000 },
+    { id: 2, kind: "auto", text: '[job 68 "Cleanup" done] done', at: 2000, job: "68" },
   ]);
 });
 
@@ -196,7 +195,7 @@ test("slim copies keep what the messages need and little else", () => {
     kind: "pi.system",
     model: [{ role: "system", content: "s".repeat(50_000), timestamp: 1000 }],
   } as unknown as EntryRecord;
-  const [call] = reply(3, "Looking.", 2000, [{ name: "bulky_tool", args: { path: "/x", text: "t".repeat(20_000) } }]);
+  const [call] = silentReply(3, "Looking.", 2000, [{ name: "bulky_tool", args: { path: "/x", text: "t".repeat(20_000) } }]);
   const thought = {
     ...call!,
     model: [{ ...call!.model![0]!, content: [{ type: "thinking", thinking: "h".repeat(20_000) }, ...(call!.model![0]!.content as object[])] }],
@@ -204,23 +203,34 @@ test("slim copies keep what the messages need and little else", () => {
   const bulky = toolResult(4, "bulky_tool", `${"r".repeat(50_000)} job 68 ${"r".repeat(50_000)}`);
   const plain = toolResult(4, "bulky_tool", "p".repeat(100_000));
   const compaction = {
-    id: 6,
+    id: 7,
     conversationId: 1,
     kind: "pi.compaction",
     model: [{ role: "user", content: "c".repeat(20_000), timestamp: 3000 }],
-    head: 6,
+    head: 7,
   } as unknown as EntryRecord;
-  const entries = [image, system, thought, bulky, ...reply(5, "It's a diagram.", 3000), compaction, reset(7)];
+  const entries = [image, system, thought, bulky, ...told(5, "It's a diagram.", 3000), compaction, reset(8)];
   const messages = derive(entries);
   expect(messages).toEqual([
     { id: 1, kind: "you", text: "what's this?\n[image saved to /x.png][image]", at: 1000 },
-    { id: 3, kind: "japa", text: "Looking.\nIt's a diagram.", at: 2000, did: "did: bulky_tool /x (job 68)" },
+    { id: 3, kind: "japa", text: "It's a diagram.", at: 2000, did: "did: bulky_tool /x (job 68)" },
   ]);
 
   const kept = slimAll(entries);
   expect(JSON.stringify(kept).length).toBeLessThan(5000);
-  expect(kept.map((e) => e.kind)).toEqual(["pi.user", "pi.assistant", "pi.tool-result", "pi.assistant", "pi.reset"]);
-  expect(kept.at(-1)).toEqual({ id: 7, kind: "pi.reset" });
+  expect(kept.map((e) => e.kind)).toEqual([
+    "pi.user",
+    "pi.assistant",
+    "pi.tool-result",
+    "pi.assistant",
+    "pi.tool-result",
+    "pi.reset",
+  ]);
+  expect(kept.at(-1)).toEqual({ id: 8, kind: "pi.reset" });
+  expect(slim(userMessageResult(9, "hi", undefined, true))?.model?.[0]).toMatchObject({
+    toolName: "message_user",
+    details: { message: { text: "hi", urgent: true } },
+  });
   // A result naming nothing keeps its first 300 characters.
   expect(JSON.stringify(slim(plain)).length).toBeLessThan(500);
   derive([image, thought, plain]);

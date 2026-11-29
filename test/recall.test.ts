@@ -9,7 +9,7 @@ import type { Doc } from "../src/kernel/memory/search.ts";
 import type { Memory } from "../src/kernel/memory/state.ts";
 import type { HistoryMessage } from "../src/kernel/memory/transcript.ts";
 import { bootTest, waitFor } from "./helpers.ts";
-import { ask, say, script } from "./jobs-helpers.ts";
+import { ask, script, tell } from "./jobs-helpers.ts";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -240,8 +240,8 @@ test("a job report's doc carries its job", () => {
 test("the mirror catches up incrementally", async () => {
   const { daemon, faux } = await bootTest();
   script(faux, (role, text) => {
-    if (role === "user" && text === "first question") return say("first answer");
-    if (role === "user" && text === "second question") return say("second answer");
+    if (role === "user" && text === "first question") return tell("first answer");
+    if (role === "user" && text === "second question") return tell("second answer");
   });
   const history = createHistory();
   history.attach(daemon.root);

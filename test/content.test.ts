@@ -72,7 +72,7 @@ test("the building-extensions skill covers every core contract", () => {
 });
 
 const PROMISE_RULE =
-  "Never promise anything you have not backed with a mechanism: a job for work now, a schedule for anything later — including following up on something you are waiting for (\"check in about Bob's reply on Thursday\") — or a trigger for \"when X happens\". Your context is cleared after every reply; anything not backed this way is forgotten.";
+  "Never promise anything you have not backed with a mechanism: a job for work now, a schedule for anything later — including following up on something you are waiting for (\"check in about Bob's reply on Thursday\") — or a trigger for \"when X happens\". Your context is cleared after every turn; anything not backed this way is forgotten.";
 
 test("the identity text and the two skills state the promise rule", () => {
   for (const file of [
@@ -85,7 +85,7 @@ test("the identity text and the two skills state the promise rule", () => {
 });
 
 const THREAD_RULE =
-  'You see the current conversation, and what search found for it. Your context is cleared after every reply. Before you say what the user said, decided or prefers, find it: in view, in "From earlier", or with `history_search`. If you can\'t find it, say so. Never reconstruct it. Only `you` lines show what the user said; your own earlier replies don\'t.';
+  'You see the current conversation, and what search found for it. Your context is cleared after every turn. Before you say what the user said, decided or prefers, find it: in view, in "From earlier", or with `history_search`. If you can\'t find it, say so. Never reconstruct it. Only `you` lines show what the user said; your own earlier messages don\'t.';
 
 test("the identity text states the thread rule and the memory tools", () => {
   const identity = readFileSync(join(packageRoot, "src/kernel/identity.md"), "utf8");

@@ -6,7 +6,7 @@ import { boot } from "../src/kernel/boot.ts";
 import { CONTRACTS, type TriggerContext } from "../src/kernel/contracts.ts";
 import type { JapaExtension } from "../src/kernel/extension.ts";
 import { REPO_EXTENSIONS, tempHome, testKit, waitFor } from "./helpers.ts";
-import { call, say, script } from "./jobs-helpers.ts";
+import { call, script, tell } from "./jobs-helpers.ts";
 import { bootMessaging, fakeAdapter, sleep } from "./messaging-helpers.ts";
 
 type Fake = ReturnType<typeof fakeAdapter>;
@@ -16,7 +16,8 @@ function sending(faux: Parameters<typeof script>[0], home: string, name = "chart
   const path = join(home, "outbox", name);
   script(faux, (role, text) => {
     if (role === "user" && text.endsWith("send")) return call("send_file", { path, ...(caption && { caption }) });
-    if (role === "user") return say(`re: ${text}`);
+    if (role === "toolResult" && text.startsWith("Sending ")) return tell("ok");
+    if (role === "user") return tell(`re: ${text}`);
   });
   return path;
 }
@@ -109,9 +110,15 @@ test("a file gone by delivery is reported as such", async () => {
   const toolDone = new Promise<void>((resolve) => (validated = resolve));
   script(faux, (role, text) => {
     if (role === "user" && text === "send") {
-      return fauxAssistantMessage([fauxText("Here."), fauxToolCall("send_file", { path })], { stopReason: "toolUse" });
+      return fauxAssistantMessage(
+        [fauxToolCall("message_user", { text: "Here." }), fauxToolCall("send_file", { path })],
+        { stopReason: "toolUse" },
+      );
     }
-    if (role === "toolResult") validated();
+    if (role === "toolResult" && text.startsWith("Sending ")) {
+      validated();
+      return tell("ok");
+    }
   });
   // The text before the file is delivered once the tool has validated it; then the file is removed.
   const send = fake.adapter.send;

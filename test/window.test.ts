@@ -2,7 +2,7 @@ import type { EntryId } from "@earendil-works/pi-durable";
 import { expect, test } from "vitest";
 import { type HistoryMessage, transcriptMessages } from "../src/kernel/memory/transcript.ts";
 import { ago, conversation, cut, renderWindow, windowView } from "../src/kernel/memory/window.ts";
-import { auto, reply, you } from "./history-helpers.ts";
+import { auto, reply, told, you } from "./history-helpers.ts";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -177,7 +177,7 @@ test("automated arrivals are one headline with a pointer", () => {
 test("did lines follow the reply", () => {
   const before = transcriptMessages([
     you(1, "go", NOW - 5 * MIN),
-    ...reply(2, "Started.", NOW - 4 * MIN, [
+    ...told(2, "Started.", NOW - 4 * MIN, [
       { name: "job_start", args: { title: "Clean\nup" }, result: "Started job 68." },
     ]),
   ]);

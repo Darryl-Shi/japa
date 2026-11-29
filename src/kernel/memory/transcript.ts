@@ -7,6 +7,7 @@ import {
   ToolResultEntry,
   UserEntry,
 } from "@earendil-works/pi-durable";
+import { sentUserMessage } from "../message-user.ts";
 
 /** An input that a job, schedule, secret request, japa itself or an extension wrote, not the user. */
 export const AUTOMATED = /^\[(job |schedule |secret |japa\]|[a-z][\w-]*[\]:])/;
@@ -21,7 +22,8 @@ export type HistoryMessage = {
   job?: string; // auto only: job id from a leading `[job <n> `
 };
 
-const READ_ONLY = /^(read|.*_list|.*_get|job_transcript|history_.*|page_read|memory_facts|skill_read)$/;
+const READ_ONLY =
+  /^(read|.*_list|.*_get|job_transcript|history_.*|page_read|memory_facts|skill_read|message_user)$/;
 const THING = /\b(job|schedule|change) (\d+)/i;
 const JOB = /^\[job (\d+) /;
 const DID_CAP = 160;
@@ -29,8 +31,6 @@ const DID_CAP = 160;
 const RESULT_KEEP = 300;
 /** The arguments `describe` reads. */
 const DESCRIBED = ["id", "title", "name", "path"] as const;
-/** A reply that stopped this way was cut off: a retry or a later message in its run replaces its text. */
-const CUT_OFF = new Set(["aborted", "error"]);
 
 type Call = { id: string; name: string; arguments?: Record<string, unknown> };
 
@@ -106,6 +106,18 @@ function slimMessage(message: Message): Message {
       return { ...base, role: "assistant", stopReason: message.stopReason, content } as Message;
     }
     case "toolResult": {
+      const userMsg = sentUserMessage(message);
+      if (userMsg !== undefined) {
+        return {
+          ...base,
+          role: "toolResult",
+          toolCallId: message.toolCallId,
+          toolName: message.toolName,
+          isError: false,
+          content: [{ type: "text", text: "Sent." }],
+          details: { message: userMsg },
+        } as Message;
+      }
       const text = textParts(message).join("");
       const kept = THING.exec(text)?.[0] ?? text.slice(0, RESULT_KEEP);
       const content: TextContent[] = [{ type: "text", text: kept }];
@@ -138,26 +150,16 @@ export function slim(entry: EntryRecord): EntryRecord | undefined {
   return { id: entry.id, kind: entry.kind, ...(entry.model === undefined ? {} : { model }) } as EntryRecord;
 }
 
-/** The text parts of `messages` (a run's replies), less a cut-off reply's when a later one has text. */
-function replyTexts(messages: readonly Message[]): string[] {
-  const texts = messages.map((m) => textParts(m).filter((t) => t !== ""));
-  let later = false; // a later message has text
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i]!;
-    const cutOff = message.role === "assistant" && CUT_OFF.has(message.stopReason);
-    if (cutOff && later) texts[i] = [];
-    if (texts[i]!.length > 0) later = true;
-  }
-  return texts.flat();
-}
-
 /**
  * The messages `entries` (the root's entries, oldest first, or their `slim` copies) showed the user, oldest first:
- * each input, and each run's assistant text with the calls that changed something. A reply that was aborted or failed
- * is left out when a later message in its run has text (it was retried). Resets, compactions, system messages and tool
- * traffic are left out; a message without a timestamp takes the time of the message before it.
+ * each input, and each run's `message_user` text (or `(silent)` when actions occurred without messaging the user)
+ * with the calls that changed something. Resets, compactions, system messages and internal reasoning are left out; a
+ * message without a timestamp takes the time of the message before it.
  */
-export function transcriptMessages(entries: readonly EntryRecord[]): HistoryMessage[] {
+export function transcriptMessages(
+  entries: readonly EntryRecord[],
+  isProactive?: (entryId: EntryId) => boolean,
+): HistoryMessage[] {
   const results = new Map<string, string>();
   for (const e of entries) {
     if (e.kind !== ToolResultEntry.kind) continue;
@@ -170,13 +172,25 @@ export function transcriptMessages(entries: readonly EntryRecord[]): HistoryMess
 
   const flush = () => {
     if (run.length === 0) return;
+    const sent = run
+      .filter((e) => e.kind === ToolResultEntry.kind)
+      .flatMap((e) => (e.model ?? []).filter((m) => m.role === "toolResult"))
+      .flatMap((m) => {
+        const msg = sentUserMessage(m);
+        return msg === undefined ? [] : [msg.text];
+      });
     const messages = run.flatMap((e) => (e.kind === AssistantEntry.kind ? (e.model ?? []) : []));
-    const texts = replyTexts(messages);
-    if (texts.length > 0) {
+    const did = didLine(messages.flatMap(callsOf), results);
+    if (sent.length > 0 || did !== undefined) {
       const stamp = run.flatMap((e) => e.model ?? []).find((m) => typeof m.timestamp === "number")?.timestamp;
       at = stamp ?? at;
-      const did = didLine(messages.flatMap(callsOf), results);
-      out.push({ id: run[0]!.id, kind: "japa", text: texts.join("\n"), at, ...(did === undefined ? {} : { did }) });
+      out.push({
+        id: run[0]!.id,
+        kind: "japa",
+        text: sent.length > 0 ? sent.join("\n") : "(silent)",
+        at,
+        ...(did === undefined ? {} : { did }),
+      });
     }
     run = [];
   };
@@ -190,7 +204,8 @@ export function transcriptMessages(entries: readonly EntryRecord[]): HistoryMess
       if (inputs.length === 0) continue;
       const text = inputs.map(inputText).join("\n");
       at = inputs.find((m) => typeof m.timestamp === "number")?.timestamp ?? at;
-      if (!AUTOMATED.test(text)) {
+      const automated = isProactive !== undefined ? isProactive(e.id) : AUTOMATED.test(text);
+      if (!automated) {
         out.push({ id: e.id, kind: "you", text, at });
         continue;
       }

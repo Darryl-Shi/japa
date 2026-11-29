@@ -26,16 +26,47 @@ export const toolResult = (id: number, name: string, text: string): EntryRecord 
     content: [{ type: "text", text }],
   });
 
-/**
- * An assistant message with `text` and `calls`, then a result entry for each call that has a `result`. Call `i` is
- * answered by entry `id + 1 + i`, so the next free id is `id + 1 + calls.length`.
- */
-export function reply(id: number, text: string, at?: number, calls: Call[] = []): EntryRecord[] {
+/** A result entry for `message_user` at `call-<id>`. */
+export const userMessageResult = (id: number, text: string, at?: number, urgent?: boolean): EntryRecord =>
+  entry(id, "pi.tool-result", {
+    role: "toolResult",
+    toolCallId: callId(id),
+    toolName: "message_user",
+    isError: false,
+    content: [{ type: "text", text: "Sent." }],
+    details: { message: { text, ...(urgent ? { urgent: true } : {}) } },
+    ...(at === undefined ? {} : { timestamp: at }),
+  });
+
+/** A plain assistant entry (internal thought + tool calls), silent unless `message_user` tool results are included. */
+export function silentReply(id: number, text: string, at?: number, calls: Call[] = []): EntryRecord[] {
   const parts = [
     ...(text === "" ? [] : [{ type: "text", text }]),
     ...calls.map((c, i) => ({ type: "toolCall", id: callId(id + 1 + i), name: c.name, arguments: c.args })),
   ];
   const results = calls.flatMap((c, i) => (c.result === undefined ? [] : [toolResult(id + 1 + i, c.name, c.result)]));
+  const message = { role: "assistant", content: parts, ...(at === undefined ? {} : { timestamp: at }) };
+  return [entry(id, "pi.assistant", message), ...results];
+}
+
+/**
+ * A user-visible `message_user` result when `calls` is empty and `text` is non-empty (using only `id`), or a
+ * plain assistant turn otherwise.
+ */
+export function reply(id: number, text: string, at?: number, calls: Call[] = []): EntryRecord[] {
+  if (calls.length === 0 && text !== "") return [userMessageResult(id, text, at)];
+  return silentReply(id, text, at, calls);
+}
+
+/** An assistant turn that calls `message_user` with `text` alongside optional other `calls`. */
+export function told(id: number, text: string, at?: number, calls: Call[] = [], urgent?: boolean): EntryRecord[] {
+  const msgCall: Call = { name: "message_user", args: { text, ...(urgent ? { urgent: true } : {}) } };
+  const allCalls = [msgCall, ...calls];
+  const parts = allCalls.map((c, i) => ({ type: "toolCall", id: callId(id + 1 + i), name: c.name, arguments: c.args }));
+  const results = [
+    userMessageResult(id + 1, text, at, urgent),
+    ...calls.flatMap((c, i) => (c.result === undefined ? [] : [toolResult(id + 2 + i, c.name, c.result)])),
+  ];
   const message = { role: "assistant", content: parts, ...(at === undefined ? {} : { timestamp: at }) };
   return [entry(id, "pi.assistant", message), ...results];
 }

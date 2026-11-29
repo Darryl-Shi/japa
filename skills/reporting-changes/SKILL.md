@@ -7,7 +7,7 @@ description: Use when telling the user about something you set up or changed for
 
 ## The report
 
-After you change something and have verified it, report in plain language, in this order:
+After you change something and have verified it, send the user a report via `message_user` in plain language, in this order:
 
 1. **Done:** what now happens, in the user's terms.
 2. **How to use it:** what they say or do, or when it happens by itself.

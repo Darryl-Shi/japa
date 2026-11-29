@@ -35,9 +35,10 @@ import {
 import { createAdmin } from "./admin.ts";
 import { AUTHORIZE_SUFFIX, connectTool } from "./authorize.ts";
 import { cosExtension, ensureRoot } from "./cos.ts";
-import { secretsCredentialStore } from "./credentials.ts";
+import { envKeyName, missingKey, secretsCredentialStore } from "./credentials.ts";
 import { createEnvDispatcher } from "./env.ts";
 import { askedSecretNames, type JapaExtension, secretDescription, secretNames } from "./extension.ts";
+import { createHostPathPolicy } from "./host-policy.ts";
 import { jobLife, keepCloneFromNow, pruneClones, pruneJobRefs } from "./jobs/clone.ts";
 import { createPublisher, reportingFailures, sandboxCheck } from "./jobs/publish.ts";
 import { unstickPublishing } from "./jobs/run.ts";
@@ -48,7 +49,7 @@ import { reflectDelay, reflection, unreflectedTurns, upgradeMemory } from "./mem
 import { ScratchpadDoc, tidyPages } from "./memory/scratchpad.ts";
 import { sorting } from "./memory/sort.ts";
 import { expireLegacy, MemoryDoc } from "./memory/state.ts";
-import { discoverExtensions, type LoadError, linkSdk, loadExtensions, message } from "./loader.ts";
+import { discoverExtensions, findAdapter, type LoadError, linkSdk, loadExtensions, message } from "./loader.ts";
 import { acquireLock } from "./lock.ts";
 import { PROMPT_HISTORY } from "./messaging/prompts.ts";
 import { inputOf } from "./messaging/attachments.ts";
@@ -66,10 +67,12 @@ import {
   removeSecretRequest,
   SecretRequestsDoc,
 } from "./secret-requests.ts";
-import { sendFile } from "./send-file.ts";
+import { createSendFile } from "./send-file.ts";
+import { messageUser } from "./message-user.ts";
 import { clearBoots, crashLooping, createSafety, enterSafeMode, recordBoot } from "./safety.ts";
 import { setSetting, settingsSchema, settingsTools } from "./settings-tools.ts";
 import { createRuntime, isKernelError, kernelError, type Runtime } from "./runtime.ts";
+import { createSubmissionIndex, type SubmissionIndex } from "./submissions.ts";
 import {
   createJobSandboxes,
   hiddenPaths,
@@ -138,6 +141,32 @@ export async function boot(options: BootOptions): Promise<Daemon> {
   let storage: Storage | undefined;
   let harness: Harness | undefined;
   let sandboxes: JobSandboxes | undefined;
+  let submissions: SubmissionIndex | undefined;
+  let resets: { stop(): Promise<void> } | undefined;
+  let safety: ReturnType<typeof createSafety> | undefined;
+  const closing = new AbortController();
+  let stayedUp: ReturnType<typeof setTimeout> | undefined;
+  let pruning: ReturnType<typeof setInterval> | undefined;
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+
+  async function teardown(clearBootHistory: boolean): Promise<void> {
+    closing.abort();
+    clearTimeout(stayedUp);
+    clearInterval(pruning);
+    clearTimeout(quiet);
+    await resets?.stop().catch(() => {});
+    safety?.close();
+    submissions?.stop();
+    try {
+      await runtime?.dispose((c) => !isAdapter(c));
+      await (harness ?? storage)?.close(ctx);
+      await runtime?.dispose(isAdapter);
+      if (clearBootHistory) clearBoots(home);
+    } finally {
+      sandboxes?.closeAll();
+      release();
+    }
+  }
 
   try {
     linkSdk(home, packageRoot);
@@ -455,7 +484,7 @@ export async function boot(options: BootOptions): Promise<Daemon> {
               return { ...e, entries: [...page.items.toReversed(), ...e.entries] };
             };
             // Each batch comes with the sources of its user entries (see `SurfaceContext.root.events`).
-            const sources = await watchSources(opened, store, home);
+            const sources = await watchSources(opened, store, home, submissions);
             try {
               const stream = await watchEvents(opened, ROOT_CONVERSATION_ID, ctx);
               const snapshot = [await withHistory(stream.snapshot)];
@@ -475,7 +504,7 @@ export async function boot(options: BootOptions): Promise<Daemon> {
               throw error;
             }
           },
-          replies: (listener, after) => watchReplies(opened, store, root, listener, after),
+          replies: (listener, after) => watchReplies(opened, store, root, listener, after, submissions),
         },
         jobs: async (listener) => {
           const watch = (await opened.watchDoc(JobsDoc, ROOT_CONVERSATION_ID, ctx))!;
@@ -527,19 +556,34 @@ export async function boot(options: BootOptions): Promise<Daemon> {
       await refreshAvailability();
       return result;
     };
-    const report = (error: string) => rt.errors.push(kernelError("japa-safety", error));
-    const safety = createSafety({ home, settings, built: () => rt.built, reconcile, root: () => root, report, lock });
+    const safetyErrors: LoadError[] = [];
+    const report = (error: string) => {
+      safetyErrors.push(kernelError("japa-safety", error));
+      rt.setDiagnostics("safety", safetyErrors);
+    };
+    const safetyInstance = createSafety({ home, settings, built: () => rt.built, reconcile, root: () => root, report, lock });
+    safety = safetyInstance;
     // After an undo's commits are reverted.
     const undone = async () => {
       await reconcile();
-      safety.scheduleGood();
+      safetyInstance.scheduleGood();
     };
-    // Aborted by `close`: cancels the pending chat sign-ins.
-    const closing = new AbortController();
+    const { dir } = settings.secrets;
+    const secretsDirs = [join(home, "secrets"), ...(typeof dir === "string" ? [dir.replace(/^~/, homedir())] : [])];
+    // The clone mounted over the home hides a secrets dir inside it; one outside it, by real path, is masked. So is
+    // a storage database outside it.
+    const { file } = settings.storage;
+    const db = typeof file === "string" ? [resolve(file.replace(/^~/, homedir()))] : [];
+    // One that holds the home can't be: its mask would cover the clone.
+    const dbFiles = db.flatMap((f) => [f, `${f}-wal`, `${f}-shm`]);
+    const { hidden, holdingHome } = hiddenPaths(home, [...secretsDirs, ...dbFiles]);
+    const deny = [...secretsDirs, ...hidden, ...dbFiles];
+    const hostPolicy = createHostPathPolicy(deny);
     const tools = [
       ...settingsTools(settingsDeps, undone, lock),
       rollbackTool(home, reconcile, lock),
-      sendFile,
+      createSendFile(hostPolicy.isDenied),
+      messageUser,
       // Its `<extension>.authorize` requests need no `secrets` declaration.
       connectTool({
         extensions: () => rt.extensions,
@@ -560,15 +604,6 @@ export async function boot(options: BootOptions): Promise<Daemon> {
         signal: closing.signal,
       }),
     ];
-    const { dir } = settings.secrets;
-    const secretsDirs = [join(home, "secrets"), ...(typeof dir === "string" ? [dir.replace(/^~/, homedir())] : [])];
-    // The clone mounted over the home hides a secrets dir inside it; one outside it, by real path, is masked. So is
-    // a storage database outside it.
-    const { file } = settings.storage;
-    const db = typeof file === "string" ? [resolve(file.replace(/^~/, homedir()))] : [];
-    // One that holds the home can't be: its mask would cover the clone.
-    const dbFiles = db.flatMap((f) => [f, `${f}-wal`, `${f}-shm`]);
-    const { hidden, holdingHome } = hiddenPaths(home, [...secretsDirs, ...dbFiles]);
     const jobs = createJobSandboxes({
       home,
       packageRoot,
@@ -608,7 +643,7 @@ export async function boot(options: BootOptions): Promise<Daemon> {
             ? skillAt(rt.skills, join(home, "skills", name)) !== undefined
             : rt.extensions.some((e) => e.name === name),
         logChange: (change) => commit((tx) => logChange(tx, change)),
-        scheduleGood: () => safety.scheduleGood(),
+        scheduleGood: () => safetyInstance.scheduleGood(),
       }),
     );
     const history = createHistory();
@@ -627,11 +662,12 @@ export async function boot(options: BootOptions): Promise<Daemon> {
       registry,
       selection,
       cos,
-      safety: safety.extension,
+      safety: safetyInstance.extension,
       sandboxProblem: () => jobs.problem,
       publish,
       closeSandbox: jobs.close,
       jobEnded: (jobId) => keepCloneFromNow(home, jobId),
+      submissions: () => submissions,
       kernel,
       messaging,
     });
@@ -643,7 +679,7 @@ export async function boot(options: BootOptions): Promise<Daemon> {
     if (settings.models.consolidation !== undefined) checkModel(models, settings.models.consolidation);
 
     const keyError = await missingKey(models, model.provider, secretsDirs.at(-1)!);
-    if (keyError !== undefined) rt.errors.push(kernelError("models", keyError));
+    if (keyError !== undefined) rt.setDiagnostics("models", [kernelError("models", keyError)]);
     // The CoS reads through the `local` environment, installed with the environment contracts.
     const local: EnvironmentAdapter = {
       name: "local",
@@ -654,7 +690,6 @@ export async function boot(options: BootOptions): Promise<Daemon> {
       },
     };
     // What jobs don't see, the CoS can't read either: a secrets dir by its real path too.
-    const deny = [...secretsDirs, ...hidden];
     const env = createEnvDispatcher(local, deny, async (conversationId: ConversationId, context) => {
       const jobId = (await opened.snapshot(JobDoc, conversationId, context))?.jobId;
       if (!jobId) throw new Error(`No job runs in conversation ${conversationId}`);
@@ -662,12 +697,13 @@ export async function boot(options: BootOptions): Promise<Daemon> {
     });
     harness = await Harness.open(storage, { models, registry, env, settings: { extensions: selection } }, ctx);
     const opened = harness;
+    submissions = await createSubmissionIndex(opened, store);
     registry.install(cos);
-    registry.install(safety.extension);
+    registry.install(safetyInstance.extension);
     registry.install(WorkerExtension);
     registry.install(CodingTools);
     const root = await ensureRoot(harness, model, ctx);
-    history.attach(root);
+    history.attach(root, submissions);
     // Warm the mirror now, so the first turn doesn't scan the whole transcript; a turn retries what fails here.
     void history.refresh(ctx).catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
@@ -688,13 +724,10 @@ export async function boot(options: BootOptions): Promise<Daemon> {
     }, ctx);
     // What it can't prune mustn't stop the daemon: it's reported, and tried again hourly; each prune's errors replace
     // the one before's, so they go once it succeeds.
-    let pruneErrors: LoadError[] = [];
     const pruneAndReport = async () => {
       await tidyMemory();
       const fresh = (await pruneOld()).map((error) => kernelError("workspace", error));
-      const stale = pruneErrors;
-      rt.errors.splice(0, rt.errors.length, ...rt.errors.filter((e) => !stale.includes(e)), ...fresh);
-      pruneErrors = fresh;
+      rt.setDiagnostics("prune", fresh);
     };
     await pruneAndReport();
     const droppedLoops = await upgradeMemory(root);
@@ -726,19 +759,18 @@ export async function boot(options: BootOptions): Promise<Daemon> {
     // A version 2 memory is sorted once, in the background; until it succeeds, every boot tries again.
     if (!(await opened.snapshot(MemoryDoc, root.id, ctx))!.sorted) void sort().catch(() => {});
     // Reflection follows the resets: now once enough turns are unreflected, otherwise after 15 quiet minutes.
-    let quiet: ReturnType<typeof setTimeout> | undefined;
     const afterReset = async () => {
       clearTimeout(quiet);
       const delay = reflectDelay(await unreflectedTurns(opened, root));
       if (delay === 0) void reflect().catch(() => {});
       else if (delay !== undefined) quiet = setTimeout(() => void reflect().catch(() => {}), delay).unref();
     };
-    const resets = await watchResets(opened, root, afterReset);
+    resets = await watchResets(opened, root, afterReset);
     // At boot, reflect at once on whatever the last run left unreflected.
     if ((await unreflectedTurns(opened, root)) > 0) void reflect().catch(() => {});
-    const stayedUp = setTimeout(() => clearBoots(home), 5 * 60_000).unref();
-    const pruning = setInterval(() => void pruneAndReport(), 3_600_000).unref();
-    safety.scheduleGood(); // a pending tag doesn't survive a restart
+    stayedUp = setTimeout(() => clearBoots(home), 5 * 60_000).unref();
+    pruning = setInterval(() => void pruneAndReport(), 3_600_000).unref();
+    safetyInstance.scheduleGood(); // a pending tag doesn't survive a restart
 
     return {
       harness: opened,
@@ -749,30 +781,11 @@ export async function boot(options: BootOptions): Promise<Daemon> {
       reflect,
       sort,
       reconcile,
-      markGood: safety.markGood,
-      close: async () => {
-        closing.abort();
-        clearTimeout(stayedUp);
-        clearInterval(pruning);
-        clearTimeout(quiet);
-        await resets.stop();
-        safety.close();
-        try {
-          await rt.dispose((c) => !isAdapter(c));
-          await opened.close(ctx);
-          await rt.dispose(isAdapter);
-          clearBoots(home);
-        } finally {
-          jobs.closeAll();
-          release();
-        }
-      },
+      markGood: safetyInstance.markGood,
+      close: () => teardown(true),
     };
   } catch (error) {
-    await runtime?.dispose(isAdapter).catch(() => {});
-    await (harness ?? storage)?.close(ctx).catch(() => {});
-    sandboxes?.closeAll();
-    release();
+    await teardown(false).catch(() => {});
     throw error;
   }
 }
@@ -794,8 +807,6 @@ function chatUpdates(home: string, updater: Updater | undefined): MessagingConte
       if (earlier !== undefined) {
         const live = liveness(earlier, now);
         if (live === "running") throw new Error(alreadyRunning(earlier, now));
-        // The new run replaces an interrupted one, which needs no report then.
-        if (live === "interrupted") patchUpdateState(home, { reported: true });
       }
       writeUpdateState(home, { state: "running", started: now, chat, from, to, rollback, reported: false });
       try {
@@ -828,13 +839,6 @@ function withOverrides(discovered: JapaExtension[], added: JapaExtension[]): Jap
   return [...discovered.filter((e) => !names.has(e.name)), ...added];
 }
 
-/** The boot-phase adapter named `name` among the extensions' `contract` contributions; the last one wins. */
-export function findAdapter<T extends { name: string }>(extensions: JapaExtension[], contract: string, name: string): T {
-  const found = extensions.flatMap((e) => (e.provides?.[contract] ?? []) as T[]).findLast((a) => a.name === name);
-  if (found === undefined) throw new Error(`No ${contract} adapter "${name}" is installed`);
-  return found;
-}
-
 /** An extension's status line; `status: <message>` when it throws. */
 function statusLine(status: () => string | undefined): string | undefined {
   try {
@@ -853,27 +857,7 @@ async function withSafeModeHint<T>(open: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The `*_API_KEY` environment variable `provider`'s auth resolution looks up, if any (the first one asked). */
-export async function envKeyName(models: Models, provider: string): Promise<string | undefined> {
-  const asked: string[] = [];
-  const ctx = { env: async (name: string) => void asked.push(name), fileExists: async () => false };
-  await models.getProvider(provider)?.auth.apiKey?.resolve({ ctx, signal: new AbortController().signal }).catch(() => {});
-  return asked.find((name) => name.endsWith("_API_KEY"));
-}
-
-/**
- * The error for a `provider` without credentials: run `japa setup`, or use its API key env var (the first `*_API_KEY` its auth
- * looks up) and its file in `secretsDir`; undefined when it has credentials.
- */
-export async function missingKey(models: Models, provider: string, secretsDir: string): Promise<string | undefined> {
-  if ((await models.checkAuth(provider)) !== undefined) return undefined;
-  const envVar = await envKeyName(models, provider);
-  const file = join(secretsDir, `${provider}.apiKey`);
-  return (
-    `No credentials for ${provider}. Run japa setup to sign in or add an API key` +
-    `${envVar === undefined ? ", or write the key" : `, or set ${envVar} or write the key`} to ${file}, then restart.`
-  );
-}
+export { envKeyName, findAdapter, missingKey };
 
 function resolveCosModel(settings: Settings, models: Models, home: string): ModelRef {
   const ref = settings.models.cos;

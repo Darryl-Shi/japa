@@ -7,7 +7,7 @@ import { MemoryDoc } from "../src/kernel/memory/state.ts";
 import type { HistoryMessage } from "../src/kernel/memory/transcript.ts";
 import { transcriptMessages } from "../src/kernel/memory/transcript.ts";
 import { bootTest, waitFor } from "./helpers.ts";
-import { auto, reply, you } from "./history-helpers.ts";
+import { auto, reply, told, you } from "./history-helpers.ts";
 import { ask, call, say, script, texts } from "./jobs-helpers.ts";
 
 /** When set, every history refresh rejects; `refreshes` counts them. */
@@ -112,19 +112,19 @@ test("a job report after a long unrelated exchange still brings back what the us
     const records = [
       ...earlier,
       you(at, ask, NOW - 20 * MIN),
-      ...reply(at + 1, "Started job 68.", NOW - 20 * MIN + 1000, [
+      ...told(at + 1, "Started job 68.", NOW - 20 * MIN + 1000, [
         { name: "job_start", args: { title: "Cleanup" }, result: "Started job 68." },
       ]),
       ...(busy
-        ? [you(at + 3, `also ${"x".repeat(1500)}`, NOW - 15 * MIN), ...reply(at + 4, `ok ${"y".repeat(1500)}`, NOW - 15 * MIN)]
+        ? [you(at + 4, `also ${"x".repeat(1500)}`, NOW - 15 * MIN), ...reply(at + 5, `ok ${"y".repeat(1500)}`, NOW - 15 * MIN)]
         : []),
-      you(at + 5, "what should I plant in the garden this spring?", NOW - 10 * MIN),
-      ...reply(at + 6, plan, NOW - 9 * MIN),
+      you(at + 6, "what should I plant in the garden this spring?", NOW - 10 * MIN),
+      ...reply(at + 7, plan, NOW - 9 * MIN),
     ];
-    const report = message(at + 8, "auto", '[job 68 "Cleanup" done] Server 1 cleanup is done.', NOW, "68");
+    const report = message(at + 9, "auto", '[job 68 "Cleanup" done] Server 1 cleanup is done.', NOW, "68");
     return buildContext({
       messages: [...transcriptMessages(records), report],
-      lastReset: id(at + 7),
+      lastReset: id(at + 8),
       ...empty,
       jobs: { "68": job("68", "Cleanup", "removed the two services", at, NOW - MIN) },
       now: NOW,

@@ -14,7 +14,7 @@ import { ScratchpadDoc } from "../src/kernel/memory/scratchpad.ts";
 import { MemoryDoc } from "../src/kernel/memory/state.ts";
 import { defineJapaExtension, defineTool, Type } from "../src/sdk.ts";
 import { bootTest, NO_BWRAP, resetDone, waitFor } from "./helpers.ts";
-import { ask, call, idle, reported, say, textOf, texts } from "./jobs-helpers.ts";
+import { ask, call, idle, reported, say, tell, textOf, texts } from "./jobs-helpers.ts";
 
 /** Answers each request with `respond(role, text)` of its last non-system message, or "ok"; returns the system prompts. */
 function run(faux: FauxProviderHandle, respond: (role: string, text: string) => AssistantMessage | undefined) {
@@ -242,7 +242,7 @@ test("history_read returns the messages around an id", async () => {
   let read: JsonObject = {};
   run(faux, (role, text) => {
     if (text === "read") return fauxAssistantMessage([fauxToolCall("history_read", read)], { stopReason: "toolUse" });
-    if (role === "user" && !text.startsWith("[")) return say(`re ${text.slice(0, 10)}`);
+    if (role === "user" && !text.startsWith("[")) return tell(`re ${text.slice(0, 10)}`);
   });
   for (const text of ["one", "two", "three", "four", "x".repeat(20_000)]) {
     await ask(daemon, text);

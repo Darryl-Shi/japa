@@ -14,9 +14,11 @@ import type { Daemon } from "../src/kernel/boot.ts";
 import { NUDGE } from "../src/kernel/jobs/run.ts";
 import { JobsDoc } from "../src/kernel/jobs/state.ts";
 
-export const call = (name: string, args: Record<string, string>) =>
+export const call = (name: string, args: JsonObject) =>
   fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
 export const say = (text: string) => fauxAssistantMessage([fauxText(text)]);
+export const tell = (text: string, urgent?: boolean) =>
+  call("message_user", { text, ...(urgent === undefined ? {} : { urgent }) });
 
 export function textOf(m: Message): string {
   return typeof m.content === "string" ? m.content : m.content.map((p) => (p.type === "text" ? p.text : "")).join("");

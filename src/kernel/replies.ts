@@ -3,46 +3,25 @@ import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai"
 import {
   AssistantEntry,
   type Conversation,
-  type Cursor,
   type EntryId,
   type Harness,
-  type Page,
   ROOT_CONVERSATION_ID,
   type Storage,
-  type SubmissionRecord,
   ToolResultEntry,
   UserEntry,
 } from "@earendil-works/pi-durable";
-import type { Origin, OutgoingFile, Reply } from "./contracts.ts";
+import type { Origin, Reply } from "./contracts.ts";
+import { JobsDoc } from "./jobs/state.ts";
+import { sentUserMessage } from "./message-user.ts";
 import { originOf } from "./origin.ts";
-
-/** Every item of a paged scan, in scan order. */
-async function all<T>(scan: (cursor: Cursor | undefined) => Promise<Page<T, Cursor>>): Promise<T[]> {
-  const items: T[] = [];
-  let cursor: Cursor | undefined;
-  do {
-    const page = await scan(cursor);
-    items.push(...page.items);
-    cursor = page.next;
-  } while (cursor !== undefined);
-  return items;
-}
-
-/** The file a successful `send_file` result recorded in its details; undefined for anything else. */
-function sentFile(message: ToolResultMessage): OutgoingFile | undefined {
-  if (message.toolName !== "send_file" || message.isError) return undefined;
-  const file = (message.details as { file?: unknown } | undefined)?.file as Partial<OutgoingFile> | undefined;
-  if (typeof file !== "object" || file === null) return undefined;
-  const { path, name, mimeType, size, caption } = file;
-  if (typeof path !== "string" || typeof name !== "string" || typeof mimeType !== "string") return undefined;
-  if (typeof size !== "number" || (caption !== undefined && typeof caption !== "string")) return undefined;
-  return { path, name, mimeType, size, ...(caption ? { caption } : {}) };
-}
+import { sentFile } from "./send-file.ts";
+import { createSubmissionIndex, scanAll, type SubmissionIndex } from "./submissions.ts";
 
 /**
- * Delivers, in entry order and one at a time, each of the root's finished assistant messages with text and each
- * successful `send_file` result (a reply with `file` set and the caption, or "", as text), with the origin of its
- * turn's latest input; after the entry `after`, or from the newest entry when absent. Both share the entry-id cursor.
+ * Delivers, in entry order and one at a time, each successful `message_user` call, each successful `send_file` result,
+ * and (on human-initiated turns only) assistant error messages. Plain assistant text is internal reasoning and never
+ * delivered. Job reports route back to the job's originating surface when known (`Job.originSurface`), unless
+ * `urgent: true` overrides to `"proactive"`. Starts after the entry `after`, or from the newest entry when absent.
  */
 export async function watchReplies(
   harness: Harness,
@@ -50,39 +29,73 @@ export async function watchReplies(
   root: Conversation,
   listener: (r: Reply) => void | Promise<void>,
   after?: string,
+  submissions?: SubmissionIndex,
 ): Promise<{ stop(): Promise<void> }> {
-  const requestIds = new Map<EntryId, string | undefined>(); // user entry → its submission's requestId
+  const owned = submissions === undefined;
+  const index = submissions ?? (await createSubmissionIndex(harness, storage));
   let last = 0; // the newest entry seen
-  let origin: Origin = { surface: "gateway" };
-  const record = (s: SubmissionRecord) => {
-    if (s.type === "input" && s.entry !== undefined) requestIds.set(s.entry, s.requestId);
-  };
+  let humanTurn = true;
+  let replyOrigin: Origin = { surface: "gateway" };
+
+  async function resolveTurnOrigin(requestId: string | undefined): Promise<{ human: boolean; origin: Origin }> {
+    const origin = originOf(requestId);
+    if (origin !== "proactive") return { human: true, origin };
+    if (requestId?.startsWith("report:")) {
+      const jobId = requestId.split(":")[1];
+      if (jobId) {
+        const job = (await harness.snapshot(JobsDoc, ROOT_CONVERSATION_ID, ctx))?.jobs[jobId];
+        if (job?.originSurface !== undefined) return { human: false, origin: job.originSurface };
+      }
+    }
+    return { human: false, origin: "proactive" };
+  }
+
+  async function deliver(r: Reply) {
+    try {
+      await listener(r);
+    } catch (error) {
+      console.error(error);
+    }
+  }
 
   async function pump() {
     const minEntryId = (last + 1) as EntryId;
-    const entries = await all((cursor) => root.entries({ minEntryId }, 200, cursor, ctx));
+    const entries = await scanAll((cursor) => root.entries({ minEntryId }, 200, cursor, ctx));
+    const userIds = entries.filter((e) => e.kind === UserEntry.kind).map((e) => e.id);
+    if (userIds.length > 0) await index.ensure(userIds);
     for (const e of entries.toReversed()) {
-      if (e.kind === UserEntry.kind && requestIds.has(e.id)) origin = originOf(requestIds.get(e.id));
+      if (e.kind === UserEntry.kind && index.has(e.id)) {
+        const resolved = await resolveTurnOrigin(index.requestId(e.id));
+        humanTurn = resolved.human;
+        replyOrigin = resolved.origin;
+      }
       if (e.kind === AssistantEntry.kind) {
         const message = e.model![0] as AssistantMessage;
-        const parts = message.content.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("");
-        const text = [parts, message.errorMessage].filter(Boolean).join("\n");
-        if (text !== "") {
-          try {
-            await listener({ cursor: String(e.id), origin, text });
-          } catch (error) {
-            console.error(error);
-          }
+        if (humanTurn && message.errorMessage) {
+          await deliver({ cursor: String(e.id), origin: replyOrigin, text: message.errorMessage });
         }
       }
       if (e.kind === ToolResultEntry.kind) {
-        const file = sentFile(e.model![0] as ToolResultMessage);
-        if (file !== undefined) {
-          try {
-            await listener({ cursor: String(e.id), origin, text: file.caption ?? "", file });
-          } catch (error) {
-            console.error(error);
-          }
+        const msg = e.model![0] as ToolResultMessage;
+        const userMsg = sentUserMessage(msg);
+        if (userMsg !== undefined) {
+          const origin = userMsg.urgent ? "proactive" : replyOrigin;
+          await deliver({ cursor: String(e.id), origin, text: userMsg.text });
+        }
+        const file = sentFile(msg);
+        if (file !== undefined && file.size !== undefined) {
+          await deliver({
+            cursor: String(e.id),
+            origin: replyOrigin,
+            text: file.caption ?? "",
+            file: {
+              path: file.path,
+              name: file.name,
+              mimeType: file.mimeType,
+              size: file.size,
+              ...(file.caption !== undefined ? { caption: file.caption } : {}),
+            },
+          });
         }
       }
       last = e.id;
@@ -102,18 +115,17 @@ export async function watchReplies(
 
   const unsubscribe = harness.subscribeCommits(({ changes }) => {
     for (const change of changes) {
-      if (change.type === "submission" && change.value.conversationId === root.id) record(change.value);
       if (change.type === "entry" && change.value.conversationId === root.id) wake();
     }
   });
   running = (async () => {
-    const submissions = await all((cursor) =>
-      storage.scanSubmissions({ conversationId: ROOT_CONVERSATION_ID }, 500, cursor, ctx),
-    );
-    submissions.forEach(record);
     last = after !== undefined ? Number(after) : ((await root.entries({}, 1, undefined, ctx)).items[0]?.id ?? 0);
-    const inputs = [...requestIds.keys()].filter((id) => id <= last);
-    if (inputs.length > 0) origin = originOf(requestIds.get(Math.max(...inputs) as EntryId));
+    const req = index.latestRequestIdAtOrBefore(last as EntryId);
+    if (req !== undefined) {
+      const resolved = await resolveTurnOrigin(req);
+      humanTurn = resolved.human;
+      replyOrigin = resolved.origin;
+    }
   })();
   await running;
   wake(); // catch up
@@ -121,6 +133,7 @@ export async function watchReplies(
     stop: async () => {
       unsubscribe();
       await running;
+      if (owned) index.stop();
     },
   };
 }

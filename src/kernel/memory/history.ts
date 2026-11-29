@@ -1,6 +1,8 @@
 import type { Context } from "@earendil-works/chord";
 import { type Conversation, type EntryId, type EntryRecord, ResetEntry } from "@earendil-works/pi-durable";
 import type { Job } from "../jobs/state.ts";
+import { originOf } from "../origin.ts";
+import type { SubmissionIndex } from "../submissions.ts";
 import type { Scratchpad } from "./scratchpad.ts";
 import type { Doc } from "./search.ts";
 import type { Memory } from "./state.ts";
@@ -10,7 +12,7 @@ const PAGE = 200;
 
 /** An in-process mirror of the root transcript, rebuilt per daemon: derived data, nothing is stored. */
 export type History = {
-  attach(root: Conversation): void;
+  attach(root: Conversation, submissions?: SubmissionIndex): void;
   /** Catches the mirror up with the root's new entries; returns every message and the newest reset's id. */
   refresh(context: Context): Promise<{ messages: HistoryMessage[]; lastReset?: EntryId }>;
 };
@@ -22,6 +24,7 @@ export type History = {
  */
 export function createHistory(): History {
   let root: Conversation | undefined;
+  let submissions: SubmissionIndex | undefined;
   let entries: EntryRecord[] = [];
   /** The newest entry read, kept or not. */
   let seen: EntryId | undefined;
@@ -50,13 +53,22 @@ export function createHistory(): History {
       const kept = added.flatMap((e) => slim(e) ?? []);
       entries.push(...kept);
       for (const e of kept) if (e.kind === ResetEntry.kind) lastReset = e.id;
-      if (kept.some((e) => e.kind !== ResetEntry.kind)) messages = transcriptMessages(entries);
+      if (kept.some((e) => e.kind !== ResetEntry.kind)) {
+        const userIds = entries.filter((e) => e.kind === "pi.user").map((e) => e.id);
+        if (submissions !== undefined && userIds.length > 0) await submissions.ensure(userIds);
+        const isProactive =
+          submissions === undefined
+            ? undefined
+            : (id: EntryId) => originOf(submissions!.requestId(id)) === "proactive";
+        messages = transcriptMessages(entries, isProactive);
+      }
     }
   };
 
   return {
-    attach(conversation) {
+    attach(conversation, index) {
       root = conversation;
+      submissions = index;
       generation++;
       entries = [];
       seen = undefined;

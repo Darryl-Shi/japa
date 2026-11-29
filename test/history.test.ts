@@ -2,7 +2,7 @@ import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type { Conversation, EntryId, EntryRecord } from "@earendil-works/pi-durable";
 import { expect, test } from "vitest";
 import { createHistory } from "../src/kernel/memory/history.ts";
-import { reply, toolResult, you } from "./history-helpers.ts";
+import { reply, told, toolResult, you } from "./history-helpers.ts";
 
 type Query = { minEntryId?: EntryId };
 
@@ -45,14 +45,14 @@ test("the mirror pages past 200 entries, and a run split across refreshes keeps 
   // A run whose tool result hasn't arrived yet.
   stub.log.push(
     you(261, "clean up", 5000),
-    reply(262, "Starting.", 5001, [{ name: "job_start", args: { title: "Cleanup" } }])[0]!,
+    ...told(262, "Starting.", 5001, [{ name: "job_start", args: { title: "Cleanup" } }]),
   );
   const second = await history.refresh(ctx);
   expect(stub.reads.at(-1)!.query.minEntryId).toBe(261);
   expect(second.messages.at(-1)).toEqual({ id: 262, kind: "japa", text: "Starting.", at: 5001, did: "did: job_start Cleanup" });
 
   // Its result and the rest of the run arrive.
-  stub.log.push(toolResult(263, "job_start", "Started job 68."), ...reply(264, "Job 68 is running.", 5002));
+  stub.log.push(toolResult(264, "job_start", "Started job 68."), ...reply(265, "Job 68 is running.", 5002));
   const third = await history.refresh(ctx);
   expect(third.messages).toHaveLength(262);
   expect(third.messages.at(-1)).toEqual({

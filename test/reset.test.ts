@@ -136,7 +136,16 @@ test("the jellyfin replay", async () => {
   const requests = route(faux);
   await ask(daemon, "jellyfin and maria can go");
   await resetDone(daemon);
-  await ask(daemon, '[job 68 "Cleanup" done] Server 1 cleanup is done: disk use went from 74 GB to 45 GB.');
+  await (
+    await daemon.root.submit(
+      {
+        type: "input",
+        content: '[job 68 "Cleanup" done] Server 1 cleanup is done: disk use went from 74 GB to 45 GB.',
+        requestId: "report:68:1",
+      },
+      ctx,
+    )
+  ).wait(ctx);
   await resetDone(daemon);
   await ask(daemon, "what's wrong with mariadb and jellyfin");
   const text = injected(requests.at(-1)!);

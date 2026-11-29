@@ -17,7 +17,7 @@ import {
   writeUpdateState,
 } from "../src/kernel/update-state.ts";
 import { bootTest, probe, REPO_EXTENSIONS, tempHome, testKit, waitFor } from "./helpers.ts";
-import { ask, call, held, say, script, texts, tool } from "./jobs-helpers.ts";
+import { ask, call, held, say, script, tell, texts, tool } from "./jobs-helpers.ts";
 import { bootMessaging, fakeAdapter, sleep } from "./messaging-helpers.ts";
 
 test("the messaging contract validates adapters and activates after surfaces", () => {
@@ -184,7 +184,7 @@ function tick() {
   return { extension, emit: (e: { key: string; text: string }) => emit(e) };
 }
 
-const echo = (role: string, text: string) => (role === "user" ? say(`re: ${text}`) : undefined);
+const echo = (role: string, text: string) => (role === "user" ? tell(`re: ${text}`) : undefined);
 
 test("the owner's replies and proactive replies are sent; japa chat's are not", async () => {
   const fake = fakeAdapter();
@@ -200,10 +200,23 @@ test("the owner's replies and proactive replies are sent; japa chat's are not", 
   await daemon.close();
 });
 
+test("plain assistant text on a human or proactive turn sends nothing to the adapter", async () => {
+  const fake = fakeAdapter();
+  const { extension, emit } = tick();
+  const { daemon, faux } = await bootMessaging(fake, {}, [extension]);
+  script(faux, (role) => (role === "user" ? say("Internal reasoning only") : undefined));
+  await fake.receive({ text: "hi" });
+  await emit({ key: "k", text: "quiet" });
+  await daemon.root.waitForIdle(ctx);
+  await sleep(200);
+  expect(fake.sent).toEqual([]);
+  await daemon.close();
+});
+
 test("a long reply is sent in parts", async () => {
   const fake = fakeAdapter({ maxMessageChars: 20 });
   const { daemon, faux } = await bootMessaging(fake);
-  script(faux, (role) => (role === "user" ? say("first paragraph\n\nsecond paragraph") : undefined));
+  script(faux, (role) => (role === "user" ? tell("first paragraph\n\nsecond paragraph") : undefined));
   await fake.receive({ text: "hi" });
   await waitFor(() => fake.sent.length === 2);
   expect(fake.sent.map((s) => s.markdown)).toEqual(["first paragraph", "second paragraph"]);
@@ -215,8 +228,8 @@ test("typing shows every 4 s while the owner's run is going, and not for japa ch
   const { daemon, faux } = await bootMessaging(fake);
   const owner = held(), terminal = held();
   script(faux, (role, text, signal) => {
-    if (text === "hi") return owner.wait(say("ok"), signal);
-    if (text === "from the terminal") return terminal.wait(say("done"), signal);
+    if (role === "user" && text === "hi") return owner.wait(tell("ok"), signal);
+    if (role === "user" && text === "from the terminal") return terminal.wait(tell("done"), signal);
   });
   await fake.receive({ text: "hi" });
   await waitFor(() => owner.started());
