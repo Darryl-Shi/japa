@@ -2,9 +2,9 @@
 // requests of `remote-env.ts` on stdin with a NodeExecutionEnv, and exits when stdin ends. It runs in a job's sandbox;
 // it imports only `node:` built-ins, and pi-durable's `dist/env/` by the path it is given.
 import { createInterface } from "node:readline";
+import type { RpcInbound, RpcOutbound, RpcRequest } from "./rpc-protocol.ts";
 
 type Target = Record<string, (...args: unknown[]) => Promise<unknown>>;
-type Request = { id: number; cwd?: string; handle?: number; method: string; args: unknown[]; aborted?: boolean };
 
 const { NodeExecutionEnv }: typeof import("@earendil-works/pi-durable/env/node") = await import(process.argv[2]!);
 
@@ -12,7 +12,7 @@ const handles = new Map<number, Target>();
 const controllers = new Map<number, AbortController>();
 let lastHandle = 0;
 
-const send = (message: object) => process.stdout.write(`${JSON.stringify(message)}\n`);
+const send = (message: RpcOutbound) => process.stdout.write(`${JSON.stringify(message)}\n`);
 
 /** `value` for the host: bytes, errors, the request's `context` and kept handles (readers, watchers) as markers. */
 function encode(value: unknown, context: object): unknown {
@@ -41,11 +41,11 @@ function decode(value: unknown, id: number, context: object): unknown {
   if (Array.isArray(value)) return value.map((item) => decode(item, id, context));
   if (typeof value !== "object") return value;
   if ("$bytes" in value) return Buffer.from(value.$bytes as string, "base64");
-  if ("$callback" in value) return (...args: unknown[]) => send({ id, call: encode(args, context) });
+  if ("$callback" in value) return (...args: unknown[]) => send({ id, call: encode(args, context) as unknown[] });
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, decode(item, id, context)]));
 }
 
-async function answer({ id, cwd, handle, method, args, aborted }: Request) {
+async function answer({ id, cwd, handle, method, args, aborted }: RpcRequest) {
   const controller = new AbortController();
   controllers.set(id, controller);
   if (aborted) controller.abort();
@@ -69,7 +69,7 @@ async function answer({ id, cwd, handle, method, args, aborted }: Request) {
 
 createInterface({ input: process.stdin })
   .on("line", (line) => {
-    const message = JSON.parse(line) as Request | { cancel: number };
+    const message = JSON.parse(line) as RpcInbound;
     if ("cancel" in message) controllers.get(message.cancel)?.abort();
     else void answer(message);
   })

@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { launcherPath } from "../kernel/sandbox/bwrap.ts";
+import { launcherPath } from "../kernel/paths.ts";
 
 /** This checkout's root: the directory holding package.json. */
 export const APP = fileURLToPath(new URL("../..", import.meta.url));

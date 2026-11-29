@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { EXECUTION_ENV_METHODS, type RpcHandle, type RpcOutbound } from "./rpc-protocol.ts";
 
 /** What a call answers once the server is gone: it was closed, or every process in the job's sandbox was killed. */
 export const LOST = "The job's sandbox stopped";
@@ -31,13 +32,6 @@ export type EnvServer = {
 
 type Callback = (...args: unknown[]) => void;
 type Request = { context: Context; resolve(value: unknown): void; reject(error: Error): void; callback?: Callback };
-
-const METHODS = [
-  "absolutePath", "joinPath", "readTextFile", "openTextLineReader", "readTextLines", "readBinaryFile",
-  "openBinaryReader", "writeFile", "appendFile", "truncateFile", "flushFile", "renameFile", "fileInfo", "listDir",
-  "openDirReader", "watch", "canonicalPath", "exists", "createDir", "remove", "createTempDir", "createTempFile",
-  "cleanup", "exec",
-] as const;
 
 /** What a failed call answers: `cleanup` and `close` return nothing, `exec` an ExecutionError, the rest a FileError. */
 function failure(method: string, error: unknown) {
@@ -78,6 +72,8 @@ export function startEnvServer(
   const lost = o.lost ?? LOST;
   const child = spawn(command[0]!, command.slice(1), { stdio: ["pipe", "pipe", "pipe"], env: o.env });
   const requests = new Map<number, Request>();
+  /** Maps a `watch` handle id to its active `requests` entry id so `handle.close()` frees it. */
+  const watchHandles = new Map<number, number>();
   let lastId = 0;
   let lastStderr = "";
   let closed = false;
@@ -87,11 +83,12 @@ export function startEnvServer(
     closed = true;
     for (const request of requests.values()) request.reject(new Error(reason()));
     requests.clear();
+    watchHandles.clear();
   };
 
   /** The server's `value`: bytes, errors, the request's `context`, and handles whose methods call the server. */
-  const decode = (value: unknown, context: Context): unknown => {
-    if (Array.isArray(value)) return value.map((item) => decode(item, context));
+  const decode = (value: unknown, context: Context, requestId?: number, method?: string): unknown => {
+    if (Array.isArray(value)) return value.map((item) => decode(item, context, requestId, method));
     if (typeof value !== "object" || value === null) return value;
     const v = value as Record<string, unknown>;
     if ("$bytes" in v) return new Uint8Array(Buffer.from(v.$bytes as string, "base64"));
@@ -102,14 +99,25 @@ export function startEnvServer(
       return new FileError(code, message, v.path as string | undefined);
     }
     if ("$handle" in v) {
-      const { $handle, methods, ...rest } = v as { $handle: number; methods: string[] };
+      const { $handle, methods, ...rest } = v as RpcHandle & Record<string, unknown>;
+      if (method === "watch" && requestId !== undefined) watchHandles.set($handle, requestId);
       const handle: Record<string, unknown> = rest;
-      for (const method of methods) {
-        handle[method] = (...args: unknown[]) => invoke(async () => server, () => ({ handle: $handle }), method, args);
+      for (const m of methods) {
+        handle[m] = (...args: unknown[]) => {
+          const result = invoke(async () => server, () => ({ handle: $handle }), m, args);
+          if (m === "close") {
+            const watchRequestId = watchHandles.get($handle);
+            if (watchRequestId !== undefined) {
+              watchHandles.delete($handle);
+              requests.delete(watchRequestId);
+            }
+          }
+          return result;
+        };
       }
       return handle;
     }
-    return Object.fromEntries(Object.entries(v).map(([key, item]) => [key, decode(item, context)]));
+    return Object.fromEntries(Object.entries(v).map(([key, item]) => [key, decode(item, context, requestId, method)]));
   };
 
   createInterface({ input: child.stderr }).on("line", (line) => {
@@ -120,12 +128,12 @@ export function startEnvServer(
   // here.
   createInterface({ input: child.stdout }).on("line", (line) => {
     try {
-      const message = JSON.parse(line) as { id: number; call?: unknown[]; result?: unknown; thrown?: string };
+      const message = JSON.parse(line) as RpcOutbound & { method?: string };
       const request = requests.get(message.id);
       if (request === undefined) return; // answered after the connection was lost
       if (message.call) request.callback!(...(decode(message.call, request.context) as unknown[]));
       else if (message.thrown !== undefined) request.reject(new Error(message.thrown));
-      else request.resolve(decode(message.result, request.context));
+      else request.resolve(decode(message.result, request.context, message.id, (request as { method?: string }).method));
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       const shown = line.length > MAX_LOGGED ? `${line.slice(0, MAX_LOGGED)}\u2026` : line;
@@ -146,21 +154,25 @@ export function startEnvServer(
       const signal = context.abortSignal;
       const cancel = () => send({ cancel: id });
       return new Promise<unknown>((resolve, reject) => {
-        const request: Request = { context, resolve, reject };
+        const request: Request & { method?: string } = { context, resolve, reject, method };
         requests.set(id, request);
         const encoded = encode(args, (callback) => (request.callback = callback));
         send({ id, ...target, method, args: encoded, aborted: signal?.aborted });
         signal?.addEventListener("abort", cancel);
       }).finally(() => {
         signal?.removeEventListener("abort", cancel);
-        // A watcher's callback is called until it is closed.
+        // A watcher's callback is called until `handle.close()` is called.
         if (method !== "watch") requests.delete(id);
       });
     },
     get closed() {
       return closed;
     },
-    close: () => child.kill(),
+    close: () => {
+      if (closed) return;
+      onLost();
+      child.kill();
+    },
   };
   return server;
 }
@@ -168,7 +180,7 @@ export function startEnvServer(
 /** The environment `id` at `cwd`, served by `server()`; one function per ExecutionEnv method. */
 export function remoteEnv(server: () => Promise<EnvServer>, cwd: string, id: string): ExecutionEnv {
   const env: Record<string, unknown> & { cwd: string } = { id, cwd };
-  for (const method of METHODS) {
+  for (const method of EXECUTION_ENV_METHODS) {
     env[method] = (...args: unknown[]) => invoke(server, () => ({ cwd: env.cwd }), method, args);
   }
   return env as unknown as ExecutionEnv;

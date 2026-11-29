@@ -1,9 +1,10 @@
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import { MAX_SEND_BYTES, sendFile } from "../src/kernel/send-file.ts";
+import { createHostPathPolicy } from "../src/kernel/host-policy.ts";
+import { createSendFile, MAX_SEND_BYTES, sendFile } from "../src/kernel/send-file.ts";
 
 function scratch(): string {
   const dir = mkdtempSync(join(tmpdir(), "japa-send-file-"));
@@ -76,5 +77,22 @@ test("a missing file, a directory, an unreadable or too large file is refused", 
     const { text, details } = await send(locked);
     expect(text).toMatch(/EACCES/);
     expect(details).toBeUndefined();
+  }
+});
+
+test("createSendFile refuses denied paths and symlinks into denied dirs", async () => {
+  const dir = scratch();
+  const secrets = join(dir, "secrets");
+  mkdirSync(secrets);
+  const key = join(secrets, "api.key");
+  writeFileSync(key, "secret");
+  const link = join(dir, "leak.txt");
+  symlinkSync(key, link);
+  const guarded = createSendFile(createHostPathPolicy([secrets]).isDenied);
+  for (const target of [key, link]) {
+    const res = await guarded.execute({ path: target }, {} as never, ctx);
+    const text = (res.content ?? []).map((p) => (p.type === "text" ? p.text : "")).join("");
+    expect(text).toBe("Secrets are not readable here.");
+    expect(res.details).toBeUndefined();
   }
 });

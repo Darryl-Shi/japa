@@ -3,7 +3,7 @@ import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { type ConversationId, type EnvTarget, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
 import { getOrThrow } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, expect, test } from "vitest";
@@ -92,4 +92,20 @@ test("jobs get the env from the jobs callback, the root a read-only local env", 
   expect(asked[0]![0]).toBe(2);
   expect(asked[0]![1]).toBe(context);
   expect(created).toHaveLength(1);
+});
+
+test("read-only env refuses reads through a symlink pointing into a denied dir", async () => {
+  const secrets = join(dir, "secrets");
+  mkdirSync(secrets);
+  writeFileSync(join(secrets, "token"), "sk-secret");
+  symlinkSync(join(secrets, "token"), join(dir, "leak.txt"));
+  symlinkSync(secrets, join(dir, "leak-dir"));
+  const env = readOnly(new NodeExecutionEnv({ cwd: dir }), [secrets]);
+  for (const r of [await env.readTextFile("leak.txt", ctx), await env.readTextFile("leak-dir/token", ctx)]) {
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.code).toBe("permission_denied");
+      expect(r.error.message).toBe("Secrets are not readable here.");
+    }
+  }
 });

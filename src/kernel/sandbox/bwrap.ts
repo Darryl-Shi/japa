@@ -6,16 +6,17 @@ import {
   accessSync,
   constants,
   existsSync,
-  lstatSync,
   mkdirSync,
-  readlinkSync,
   realpathSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import type { Readable } from "node:stream";
+import { isSymlink, launcherPath, realPath, within } from "../paths.ts";
+
+export { launcherPath, realPath, within };
 
 /**
  * The only variables a sandbox gets: from the daemon's environment as it started, when set. `JAPA_HOME` too, so
@@ -74,11 +75,6 @@ export function bwrap(): string {
   throw new Error(`${command}: not found in ${process.env.PATH ?? "an empty PATH"}`);
 }
 
-/** The `japa` launcher the installer writes for the user whose home is `userHome`. */
-export function launcherPath(userHome = homedir()): string {
-  return join(userHome, ".local", "bin", "japa");
-}
-
 /**
  * A job's PATH: `original` (the daemon's from before `narrowPath`), then the daemon's Node dir and the launcher's dir
  * where it lacks them, so `node` and `japa check` work in a job whatever PATH the daemon was started with.
@@ -110,44 +106,6 @@ export function runtimeDirs(): string[] {
 function placeholder(path: string): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, "", { flag: "a" });
-}
-
-/** Whether `path` is `dir` or under it. */
-export function within(path: string, dir: string): boolean {
-  const rel = relative(dir, path);
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !rel.startsWith(sep));
-}
-
-/**
- * `path` with every symlink resolved, dangling ones included, and its missing tail kept as it is; undefined for a
- * symlink loop.
- */
-export function realPath(path: string, depth = 0): string | undefined {
-  if (depth > 40) return undefined;
-  try {
-    return realpathSync(path);
-  } catch {}
-  const parent = dirname(path);
-  if (parent === path) return path;
-  const realParent = realPath(parent, depth + 1);
-  if (realParent === undefined) return undefined;
-  const real = join(realParent, basename(path));
-  let link: string;
-  try {
-    link = readlinkSync(real);
-  } catch {
-    return real; // missing, or not a symlink
-  }
-  return realPath(resolve(realParent, link), depth + 1);
-}
-
-/** Whether `path` itself is a symlink. */
-function isSymlink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
 }
 
 /** Whether this user can write `path`. */
@@ -242,14 +200,18 @@ export function readOnlyPaths(
   return [...dirs.map((path) => ({ path, dir: true })), { path: launcherPath(userHome), dir: false }];
 }
 
+export type MountPlan = {
+  toCreate: ReadOnlyPath[];
+  readOnlyDirs: string[];
+  paths: (ReadOnlyPath & { missing: boolean })[];
+  pinTargets: string[];
+  userHome: string;
+};
+
 /**
- * Where the read-only paths are mounted: `pinned` dirs are bound onto themselves (a mount point can't be renamed, so
- * the protected paths under them, and the hidden ones, can't be moved away and recreated); a protected symlink's
- * directory is in `readOnlyDirs`, so the link can't be replaced, and its target in `paths`, by real path. A missing
- * protected file is created empty, and a missing dir's parents, before the pins are computed, so the folders they need
- * are pinned too; `missing` dirs get a read-only tmpfs.
+ * Purely plans the read-only mounts and missing mount-point placeholders needed for `spec`, without writing to disk.
  */
-function readOnlyMounts(spec: SandboxSpec) {
+export function planMounts(spec: SandboxSpec): MountPlan {
   const readOnlyDirs = new Set<string>();
   const resolved: ReadOnlyPath[] = [];
   for (const { path, dir } of spec.readOnly) {
@@ -258,6 +220,7 @@ function readOnlyMounts(spec: SandboxSpec) {
     const real = realPath(path);
     if (real !== undefined) resolved.push({ path: real, dir }); // else a symlink loop: nothing to protect behind it
   }
+  const toCreate: ReadOnlyPath[] = [];
   const paths: (ReadOnlyPath & { missing: boolean })[] = [];
   for (const { path, dir } of resolved) {
     const missing = !existsSync(path);
@@ -266,39 +229,33 @@ function readOnlyMounts(spec: SandboxSpec) {
       // mount point there; nor where only root could (Node's `/usr/lib/node`): the job can't either.
       const others = resolved.flatMap((other) => (other.dir && other.path !== path ? [other.path] : []));
       if ([...readOnlyDirs, ...others].some((readOnly) => within(path, readOnly)) || !creatable(path)) continue;
-      // Not `--ro-bind /dev/null`: bwrap mounts it nodev, so it can't be read (nor run, for the launcher).
-      if (dir) mkdirSync(dirname(path), { recursive: true });
-      else placeholder(path);
+      toCreate.push({ path, dir });
     }
     paths.push({ path, dir, missing: missing && dir });
   }
-  // Every folder above them the user could move, wherever it is, the japa home's too: the clone, bound after them,
-  // still covers it. The user's home as well, which could otherwise be renamed away whole where its own parent is
-  // writable. A hidden path's too: renamed, a folder would take the mask with it, and the next sandbox would find
-  // nothing to hide where it was. And a protected path left out above's: it stays out of reach only while the folder
-  // the user can't create in (another user's, in one it can write) can't be moved away and recreated as its own.
-  const home = realPath(spec.userHome) ?? spec.userHome;
+  const userHome = realPath(spec.userHome) ?? spec.userHome;
   const targets = [...readOnlyDirs, ...resolved.map(({ path }) => path), ...spec.hidden];
   const pinTargets = targets.filter((path) => !inOwnMount(path));
-  const parents = pinTargets.flatMap((path) => movableAncestors(path));
-  const pinned = new Set([...(existsSync(home) ? [home] : []), ...parents]);
-  // Parents first: binding one covers the mounts already under it.
-  return { pinned: [...pinned].sort(), readOnlyDirs: [...readOnlyDirs].sort(), paths };
+  return { toCreate, readOnlyDirs: [...readOnlyDirs].sort(), paths, pinTargets, userHome };
 }
 
-/**
- * The bwrap arguments before the command (spec §3.2); later mounts cover earlier ones. A missing read-only file is
- * first created empty on the host, as bwrap would leave one behind for its mount point anyway.
- *
- * The read-only mounts come first: each binds the host's dir, which would uncover the clone, or a mask, mounted under
- * it earlier (a japa home inside a protected dir, with `JAPA_HOME`). Mounted after them, those cover the host's copy.
- */
-export function sandboxArgs(spec: SandboxSpec, cwd = homedir()): string[] {
+/** Materializes missing protected files (as empty placeholders) and parent dirs on disk before pins are computed. */
+export function prepareMountPoints(plan: MountPlan): void {
+  for (const { path, dir } of plan.toCreate) {
+    // Not `--ro-bind /dev/null`: bwrap mounts it nodev, so it can't be read (nor run, for the launcher).
+    if (dir) mkdirSync(dirname(path), { recursive: true });
+    else placeholder(path);
+  }
+}
+
+/** Builds bwrap CLI arguments from an already-prepared `plan` and `spec`. */
+function buildSandboxArgs(plan: MountPlan, spec: SandboxSpec, cwd: string): string[] {
+  const parents = plan.pinTargets.flatMap((path) => movableAncestors(path));
+  const pinned = [...new Set([...(existsSync(plan.userHome) ? [plan.userHome] : []), ...parents])].sort();
   const args = ["--bind", "/", "/", "--dev", "/dev", "--unshare-pid", "--proc", "/proc"];
-  const { pinned, readOnlyDirs, paths } = readOnlyMounts(spec);
   for (const dir of pinned) args.push("--bind", dir, dir);
-  for (const dir of readOnlyDirs) args.push("--ro-bind", dir, dir);
-  for (const { path, missing } of paths) {
+  for (const dir of plan.readOnlyDirs) args.push("--ro-bind", dir, dir);
+  for (const { path, missing } of plan.paths) {
     if (missing) args.push("--tmpfs", path, "--remount-ro", path);
     else args.push("--ro-bind", path, path);
   }
@@ -322,6 +279,24 @@ export function sandboxArgs(spec: SandboxSpec, cwd = homedir()): string[] {
     if (value !== undefined) args.push("--setenv", name, value);
   }
   return [...args, "--chdir", cwd];
+}
+
+/** Pure variant of `sandboxArgs` with no host filesystem side effects. */
+export function sandboxArgsPure(spec: SandboxSpec, cwd = homedir()): string[] {
+  return buildSandboxArgs(planMounts(spec), spec, cwd);
+}
+
+/**
+ * The bwrap arguments before the command (spec §3.2); later mounts cover earlier ones. A missing read-only file is
+ * first created empty on the host, as bwrap would leave one behind for its mount point anyway.
+ *
+ * The read-only mounts come first: each binds the host's dir, which would uncover the clone, or a mask, mounted under
+ * it earlier (a japa home inside a protected dir, with `JAPA_HOME`). Mounted after them, those cover the host's copy.
+ */
+export function sandboxArgs(spec: SandboxSpec, cwd = homedir()): string[] {
+  const plan = planMounts(spec);
+  prepareMountPoints(plan);
+  return buildSandboxArgs(plan, spec, cwd);
 }
 
 /**

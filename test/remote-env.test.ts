@@ -117,3 +117,13 @@ test("a server that can't be reached answers with the reason", async () => {
   }, "/", "test");
   expect(await env.exists("/", ctx)).toMatchObject({ ok: false, error: { message: "Jobs can't run: x" } });
 });
+
+test("close() marks the server closed synchronously and rejects in-flight calls", async () => {
+  const script = `process.stdin.once("data", () => {}); setInterval(() => {}, 1000);`;
+  const s = startEnvServer([process.execPath, "-e", script]);
+  const env = remoteEnv(async () => s, tmpdir(), "test");
+  const pending = env.readTextFile("x", ctx);
+  s.close();
+  expect(s.closed).toBe(true);
+  expect(await pending).toMatchObject({ ok: false, error: { code: "unknown", message: expect.stringContaining(LOST) } });
+});

@@ -1,8 +1,8 @@
 import type { Context } from "@earendil-works/chord";
 import { type ConversationId, type HarnessOptions, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
 import { err, type ExecutionEnv, ExecutionError, FileError } from "@earendil-works/pi-durable/env";
-import { resolve, sep } from "node:path";
 import type { EnvironmentAdapter } from "./contracts.ts";
+import { createHostPathPolicy } from "./host-policy.ts";
 
 export const READ_ONLY_MESSAGE = "Read-only here: delegate changes and commands to a job.";
 
@@ -41,10 +41,7 @@ const ACCESS: Record<Exclude<keyof ExecutionEnv, "id" | "cwd">, "read" | "write"
  * dir (resolved against `env.cwd`) failing with `SECRETS_MESSAGE`; other reads pass through.
  */
 export function readOnly(env: ExecutionEnv, deny: string[]): ExecutionEnv {
-  const denied = (path: string) => {
-    const p = resolve(env.cwd, path);
-    return deny.some((dir) => p === resolve(dir) || p.startsWith(resolve(dir) + sep));
-  };
+  const policy = createHostPathPolicy(deny);
   return new Proxy(env, {
     get(target, key, receiver) {
       const access = ACCESS[key as keyof typeof ACCESS];
@@ -56,7 +53,9 @@ export function readOnly(env: ExecutionEnv, deny: string[]): ExecutionEnv {
       const value = Reflect.get(target, key, receiver);
       if (access === "read") {
         return async (path: string, ...rest: unknown[]) =>
-          denied(path) ? err(new FileError("permission_denied", SECRETS_MESSAGE, path)) : value.call(target, path, ...rest);
+          policy.isDenied(path, env.cwd)
+            ? err(new FileError("permission_denied", SECRETS_MESSAGE, path))
+            : value.call(target, path, ...rest);
       }
       return typeof value === "function" ? value.bind(target) : value;
     },
