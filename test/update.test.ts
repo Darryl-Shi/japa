@@ -964,3 +964,13 @@ test("no service and no daemon: nothing to restart", async () => {
   expect(calls).toEqual([]);
   expect(logs).toEqual([]);
 });
+
+test("update failure at ensureNode does not run npmCi during rollback even when package-lock changed", async () => {
+  const c = checkout();
+  const node = privateNode(layoutOf(c.app, c.userHome).nodeDir!, "old node");
+  push(c, "two", { ".node-version": "99.9.9\n", "package-lock.json": '{ "lockfileVersion": 2 }\n' });
+  const h = harness(c, { node, fail: "ensureNode" });
+
+  await expect(update(h.o, h.deps)).rejects.toThrow(UpdateFailed);
+  expect(h.names()).toEqual(["ensureNode"]);
+});

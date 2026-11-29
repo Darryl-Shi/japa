@@ -7,14 +7,33 @@ import type { Status } from "../kernel/contracts.ts";
 import { isAlive } from "../kernel/lock.ts";
 
 /** Asks the running daemon for its status over the socket. Rejects "japa is not running..." if it isn't. */
-export async function daemonStatus(home: string): Promise<Status> {
+export async function daemonStatus(home: string, timeoutMs = 5_000): Promise<Status> {
   const client = await connect(home);
-  const status = await new Promise<Status>((resolve) => {
-    client.onMessage((m) => m.type === "status" && resolve(m.status));
-    client.send({ type: "status" });
-  });
-  client.close();
-  return status;
+  try {
+    return await new Promise<Status>((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error("Timed out waiting for japa daemon status"));
+      }, timeoutMs);
+      client.onClose(() => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error("japa daemon closed the connection"));
+      });
+      client.onMessage((m) => {
+        if (!m || m.type !== "status" || settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(m.status);
+      });
+      client.send({ type: "status" });
+    });
+  } finally {
+    client.close();
+  }
 }
 
 /** Retries `daemonStatus` every 500 ms until it answers or `ms` elapses; undefined if it never does. */

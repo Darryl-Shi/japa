@@ -189,7 +189,9 @@ async function runNonInteractive(ctx: SetupContext, o: SetupOptions): Promise<nu
     const user = readUserSettings(ctx.home);
     setPath(user, "models.cos", ref);
     saveSettings(ctx.home, user);
-    if (apiKey !== undefined) await ctx.secrets.set(`${provider}.apiKey`, apiKey.trim());
+    if (apiKey !== undefined) {
+      await ctx.credentials.modify(provider, async () => ({ type: "api_key", key: apiKey.trim() }));
+    }
   }
 
   await serviceStep(o);
@@ -240,7 +242,7 @@ export async function setupCommand(home: string, args: string[]): Promise<void> 
     return;
   }
   const interactive = !args.includes("--non-interactive") && process.stdin.isTTY === true;
-  const prompter = interactive ? clackPrompter() : undefined;
+  const prompter = interactive ? clackPrompter("Quit setup? Steps you've finished are saved.") : undefined;
   const o: SetupOptions = {
     interactive,
     service: !args.includes("--no-service"),

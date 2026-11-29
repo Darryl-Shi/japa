@@ -286,8 +286,8 @@ export async function configureExtension(
     if (await promptProperty(p, e.name, next, prop, asked[prop]!)) changed = true;
   }
 
-  let valid: JsonObject;
-  for (;;) {
+  let valid: JsonObject | undefined;
+  for (let attempt = 0; attempt < 5; attempt++) {
     try {
       valid = validateExtensionSettings(e.name, schema, next);
       break;
@@ -295,7 +295,8 @@ export async function configureExtension(
       const text = message(error);
       p.warn(text);
       const prop = failingProperty(text, e.name);
-      const propSchema = properties[prop]!;
+      const propSchema = properties[prop];
+      if (propSchema === undefined) return saved;
       if (!promptable(propSchema)) {
         await promptProperty(p, e.name, next, prop, propSchema); // notes the edit-by-hand hint; can't fix this here
         return saved;
@@ -303,6 +304,7 @@ export async function configureExtension(
       if (await promptProperty(p, e.name, next, prop, propSchema)) changed = true;
     }
   }
+  if (valid === undefined) return saved;
 
   if (changed) {
     setPath(user, `extensions.${e.name}`, valid);

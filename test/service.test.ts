@@ -253,3 +253,12 @@ test("logs/ is ignored by the workspace git", () => {
   ensureWorkspace(home);
   expect(readFileSync(join(home, ".gitignore"), "utf8")).toContain("logs/");
 });
+
+test("systemctl failures in startService, stopService, restartService and installService reject with details", async () => {
+  const { exec } = fakeExec(() => ({ code: 1, stderr: "Unit japa.service not found." }));
+  const env = makeEnv({ exec });
+  await expect(startService(env, () => {})).rejects.toThrow("Unit japa.service not found.");
+  await expect(stopService(env)).rejects.toThrow("Unit japa.service not found.");
+  await expect(restartService(env)).rejects.toThrow("Unit japa.service not found.");
+  await expect(installService(env, () => {})).rejects.toThrow("Unit japa.service not found.");
+});

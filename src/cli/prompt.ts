@@ -52,7 +52,9 @@ const withHelp = (question: string, help?: string) => (help ? `${question} ${dim
  * setup?" (default No; a second Ctrl-C quits). So switching to a browser to fetch a key, or a terminal sending
  * an unexpected escape sequence, can't end the wizard.
  */
-export function clackPrompter(): Prompter & { intro(title: string): void; close(message?: string): void } {
+export function clackPrompter(
+  cancelMessage = "Cancel?",
+): Prompter & { intro(title: string): void; close(message?: string): void } {
   clack.settings.aliases.delete("escape");
 
   /** Shows a prompt until it's answered; a cancelled one asks whether to quit, and is shown again if not. */
@@ -61,7 +63,7 @@ export function clackPrompter(): Prompter & { intro(title: string): void; close(
       const answer = await show();
       if (signal?.aborted) throw signal.reason ?? new Error("Aborted");
       if (!clack.isCancel(answer)) return answer as T;
-      const quit = await clack.confirm({ message: "Quit setup? Steps you've finished are saved.", initialValue: false });
+      const quit = await clack.confirm({ message: cancelMessage, initialValue: false });
       if (clack.isCancel(quit) || quit) throw new Cancelled();
     }
   }

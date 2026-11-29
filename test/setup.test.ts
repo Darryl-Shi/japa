@@ -375,3 +375,29 @@ test("--whats-new works when models.cos is unset and does not prompt for models"
   expect(readSetupJson(home).offered).toHaveProperty("fixture");
   expect(existsSync(join(home, "settings.json"))).toBe(false); // declined, and nothing else writes it
 });
+
+test("non-interactive setup with JAPA_API_KEY removes any prior OAuth credential", async () => {
+  const home = tempHome();
+  const probe = await openSetupContext(home, [REPO_EXTENSIONS]);
+  const modelId = probe.models.getModels("anthropic")[0]!.id;
+  await probe.credentials.modify("anthropic", async () => ({
+    type: "oauth",
+    access: "tok",
+    refresh: "ref",
+    expires: Date.now() + 60_000,
+  }));
+
+  const code = await runSetup(
+    home,
+    undefined,
+    makeOptions({
+      interactive: false,
+      env: { JAPA_PROVIDER: "anthropic", JAPA_MODEL: modelId, JAPA_API_KEY: "sk-new" },
+    }),
+  );
+
+  expect(code).toBe(0);
+  const after = await openSetupContext(home, [REPO_EXTENSIONS]);
+  expect(await after.secrets.get("anthropic.credential")).toBeUndefined();
+  expect(await after.credentials.read("anthropic")).toEqual({ type: "api_key", key: "sk-new" });
+});

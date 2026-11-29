@@ -116,14 +116,22 @@ function writeIfChanged(path: string, text: string): boolean {
   return true;
 }
 
+async function mustSystemctl(env: ServiceEnv, args: string[]): Promise<void> {
+  const r = await env.exec("systemctl", args);
+  if (r.code !== 0) {
+    const detail = r.stderr.trim() || r.stdout.trim() || `exit code ${r.code}`;
+    throw new Error(`systemctl ${args.join(" ")} failed: ${detail}`);
+  }
+}
+
 /**
  * Installs the unit (rewriting it, and reloading systemd, only when its content changed), enables and starts it, and
  * keeps it running after logout. `log` receives the "enable lingering yourself" line when that fails.
  */
 export async function installService(env: ServiceEnv, log: (s: string) => void): Promise<void> {
   if (env.platform !== "linux") return;
-  if (writeIfChanged(unitPath(env), unitText(env))) await env.exec("systemctl", ["--user", "daemon-reload"]);
-  await env.exec("systemctl", ["--user", "enable", "japa"]);
+  if (writeIfChanged(unitPath(env), unitText(env))) await mustSystemctl(env, ["--user", "daemon-reload"]);
+  await mustSystemctl(env, ["--user", "enable", "japa"]);
   await startService(env, log);
   const linger = await env.exec("loginctl", ["enable-linger", env.user]);
   if (linger.code !== 0) log(`to keep japa running after you log out: sudo loginctl enable-linger ${env.user}`);
@@ -132,26 +140,27 @@ export async function installService(env: ServiceEnv, log: (s: string) => void):
 /** Stops, disables and removes the unit. */
 export async function uninstallService(env: ServiceEnv, log: (s: string) => void): Promise<void> {
   if (env.platform !== "linux") return;
-  await env.exec("systemctl", ["--user", "disable", "--now", "japa"]);
+  const disabled = await env.exec("systemctl", ["--user", "disable", "--now", "japa"]);
+  if (disabled.code !== 0) log(`systemctl --user disable --now japa: ${disabled.stderr.trim() || `exit ${disabled.code}`}`);
   rmSync(unitPath(env), { force: true });
-  await env.exec("systemctl", ["--user", "daemon-reload"]);
+  await mustSystemctl(env, ["--user", "daemon-reload"]);
 }
 
 /** Refuses with the foreground message while `daemon.lock` is held by a live process the service manager didn't start. */
-export async function startService(env: ServiceEnv, log: (s: string) => void): Promise<void> {
+export async function startService(env: ServiceEnv, _log: (s: string) => void): Promise<void> {
   if ((await serviceState(env)) !== "active") {
     const pid = foregroundPid(env.japaHome);
     if (pid !== undefined) throw new Error(`japa is already running in the foreground (pid ${pid}); stop it first`);
   }
-  if (env.platform === "linux") await env.exec("systemctl", ["--user", "start", "japa"]);
+  if (env.platform === "linux") await mustSystemctl(env, ["--user", "start", "japa"]);
 }
 
 export async function stopService(env: ServiceEnv): Promise<void> {
-  if (env.platform === "linux") await env.exec("systemctl", ["--user", "stop", "japa"]);
+  if (env.platform === "linux") await mustSystemctl(env, ["--user", "stop", "japa"]);
 }
 
 export async function restartService(env: ServiceEnv): Promise<void> {
-  if (env.platform === "linux") await env.exec("systemctl", ["--user", "restart", "japa"]);
+  if (env.platform === "linux") await mustSystemctl(env, ["--user", "restart", "japa"]);
 }
 
 export function logsCommand(): [string, string[]] {

@@ -1,6 +1,6 @@
 // `japa update`: fast-forwards this checkout, updates its private Node and dependencies, validates the new code,
 // and restarts japa -- rolling all of it back when the new code doesn't run (design doc §5).
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, sep } from "node:path";
 import { patchUpdateState, type Restarted, type UpdateCheck, type UpdateState } from "../kernel/update-state.ts";
 import { markOffered } from "./configure.ts";
@@ -329,19 +329,25 @@ async function updateCheckout(
     }
   }
   /** Undoes the branch switch: `branch` back where it stood (or gone, if we made it) and HEAD on the original. */
-  const returnToOriginal = async () => {
-    if (!switched) return;
+  const returnToOriginal = async (): Promise<boolean> => {
+    if (!switched) return true;
     if (tip !== undefined) await attempt(`put ${branch} back`, () => mustGit("reset", "--hard", tip));
-    await attempt(`check out ${original}`, () => mustGit("checkout", "--force", original));
-    if (tip === undefined) await attempt(`delete ${branch}`, () => mustGit("branch", "-D", branch));
+    let onOriginal = false;
+    await attempt(`check out ${original}`, async () => {
+      await mustGit("checkout", "--force", original);
+      onOriginal = true;
+    });
+    if (tip === undefined && onOriginal) await attempt(`delete ${branch}`, () => mustGit("branch", "-D", branch));
+    return onOriginal;
   };
 
   // Only `--to` without `--ff-only` (a Roll back) may move the branch anywhere but forward.
   const fastForward = o.to === undefined || o.ffOnly === true;
   const apply = fastForward ? await git("merge", "--ff-only", target) : await git("checkout", "-B", branch, target);
   if (apply.code !== 0) {
-    await returnToOriginal();
-    await popStash();
+    const returned = await returnToOriginal();
+    if (returned) await popStash();
+    else if (stashed) o.log(`your local changes are kept in git stash; run: git -C ${o.app} stash pop`);
     const why = fastForward
       ? `your checkout has diverged from origin/${branch}; nothing changed`
       : `could not check out ${o.to}: ${reason(apply)}`;
@@ -349,50 +355,66 @@ async function updateCheckout(
   }
 
   // 4-6. The new code's Node, dependencies and web UI build, then prove it runs; any failure puts them all back.
+  // Each step registers its inverse only once it starts/completes, and rollback runs git -> node -> launcher -> deps -> build.
   const lockChanged = (await out("diff", "--name-only", old, target, "--", "package-lock.json")) !== "";
   let step: "node" | "dependencies" | "build" | "validation" = "node";
-  let built = false; // the build ran (or started): a rollback rebuilds the old web UI
   let node = deps.node;
   let replacedNode: string | undefined;
-  let launcherBefore: string | undefined;
+  let restoreNodeStep: (() => void) | undefined;
+  let restoreLauncherStep: (() => void) | undefined;
+  let restoreDepsStep: (() => Promise<void>) | undefined;
+  let restoreBuildStep: (() => Promise<void>) | undefined;
 
   /** Puts everything back. No step may throw: the failure that caused the rollback is the one the user needs. */
-  const rollback = async (): Promise<string> => {
-    await returnToOriginal();
-    await attempt(`reset ${original} to ${short(old)}`, () => mustGit("reset", "--hard", old));
-    const nodeDir = replacedNode;
-    if (nodeDir !== undefined) await attempt("restore the previous node", () => restoreNode(nodeDir));
-    const launcher = launcherBefore;
-    if (launcher !== undefined) await attempt("restore the launcher", () => writeFileSync(layout.launcher, launcher));
-    if (lockChanged) await attempt("reinstall the dependencies", () => deps.npmCi(o.app, deps.node));
-    if (built) await attempt("rebuild the web UI", () => deps.build(o.app, deps.node));
+  const rollback = async (): Promise<{ back: boolean; label: string }> => {
+    const onOriginal = await returnToOriginal();
+    if (onOriginal) await attempt(`reset ${original} to ${short(old)}`, () => mustGit("reset", "--hard", old));
+    if (restoreNodeStep !== undefined) await attempt("restore the previous node", restoreNodeStep);
+    if (restoreLauncherStep !== undefined) await attempt("restore the launcher", restoreLauncherStep);
+    if (restoreDepsStep !== undefined) await attempt("reinstall the dependencies", restoreDepsStep);
+    if (restoreBuildStep !== undefined) await attempt("rebuild the web UI", restoreBuildStep);
     const back = (await out("rev-parse", "HEAD")) === old && (await out("symbolic-ref", "--short", "HEAD")) === original;
-    return back ? `still on ${short(old)}` : `rollback failed, the checkout is ${await describe()}`;
+    return {
+      back,
+      label: back ? `still on ${short(old)}` : `rollback failed, the checkout is ${await describe()}`,
+    };
   };
 
   try {
     const version = nodeVersion(o.app);
     if (layout.nodeDir !== undefined && version !== undefined && needsNode(version, deps.node, layout.nodeDir)) {
       node = await deps.ensureNode(version, layout.nodeDir);
-      replacedNode = layout.nodeDir;
+      const nodeDir = (replacedNode = layout.nodeDir);
+      restoreNodeStep = () => restoreNode(nodeDir);
       if (launcherPointsAt(layout)) {
-        launcherBefore = readFileSync(layout.launcher, "utf8");
+        const launcherBefore = readFileSync(layout.launcher, "utf8");
         writeLauncher(layout, node);
+        restoreLauncherStep = () => {
+          writeFileSync(layout.launcher, launcherBefore);
+          chmodSync(layout.launcher, 0o755);
+        };
       }
     }
     step = "dependencies";
-    if (lockChanged) await deps.npmCi(o.app, node);
+    if (lockChanged) {
+      restoreDepsStep = () => deps.npmCi(o.app, deps.node);
+      await deps.npmCi(o.app, node);
+    }
     step = "build";
-    built = true;
+    restoreBuildStep = () => deps.build(o.app, deps.node);
     await deps.build(o.app, node);
     step = "validation";
     await deps.validate(o.app, node);
   } catch (error) {
     let where = "the checkout may be half-updated";
+    let back = false;
     try {
-      where = await rollback();
+      const outcome = await rollback();
+      back = outcome.back;
+      where = outcome.label;
     } finally {
-      await popStash();
+      if (back) await popStash();
+      else if (stashed) o.log(`your local changes are kept in git stash; run: git -C ${o.app} stash pop`);
     }
     // A failed command's output follows its one-line summary, below the verdict.
     const [summary, ...said] = (error as Error).message.split("\n");
