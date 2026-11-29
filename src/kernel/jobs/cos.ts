@@ -13,10 +13,12 @@ import {
   UserEntry,
 } from "@earendil-works/pi-durable";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
+import { originOf } from "../origin.ts";
 import { sandboxRefusal } from "../sandbox/jobs.ts";
 import { type Settings, THINKING_LEVELS } from "../settings.ts";
+import type { SubmissionIndex } from "../submissions.ts";
 import { Anchor, BACKGROUND, type JobHooks, jobRun } from "./run.ts";
-import { board, byId, goingLive, type Job, JobDoc, JobsDoc } from "./state.ts";
+import { board, byId, goingLive, isActiveJob, isTerminalJob, type Job, JobDoc, JobsDoc } from "./state.ts";
 import { WorkerExtension } from "./worker.ts";
 
 const reply = (text: string) => ({ content: [{ type: "text" as const, text }] });
@@ -35,6 +37,7 @@ export type JobsOptions = JobHooks & {
   skills: Extension;
   safety: Extension;
   sandboxProblem: () => string | undefined; // why jobs can't run here, if they can't
+  submissions?: SubmissionIndex;
 };
 
 /** `<provider>/<modelId>` as a model ref (the id may hold more slashes); undefined when it isn't one. */
@@ -93,7 +96,7 @@ async function availableModels(models: Models): Promise<string[]> {
 export async function reconfigureJobs(tx: Tx, options: JobsOptions): Promise<void> {
   const { jobs } = await tx.doc(JobsDoc, ROOT_CONVERSATION_ID);
   for (const job of Object.values(jobs)) {
-    if (!["queued", "running", "needs_input"].includes(job.status)) continue;
+    if (!isActiveJob(job.status)) continue;
     if (!Number.isSafeInteger(job.conversationId)) continue;
     if ((await tx.conversation(job.conversationId)) === undefined) continue;
     await configure(tx, job.conversationId, agentOf(options, job));
@@ -162,12 +165,21 @@ export function jobsExtension(options: JobsOptions): Extension {
         await configure(tx, child.id, agentOf(options, job));
         Object.assign(await tx.doc(JobDoc, child.id), { jobId: id });
         const now = Date.now();
+        const originReqId = origin === undefined ? undefined : options.submissions?.requestId(origin);
+        const parsedOrigin = originReqId === undefined ? undefined : originOf(originReqId);
+        const originSurface =
+          parsedOrigin !== undefined && parsedOrigin !== "proactive"
+            ? parsedOrigin
+            : originReqId?.startsWith("report:")
+              ? doc.jobs[originReqId.split(":")[1]!]?.originSurface
+              : undefined;
         doc.jobs[id] = {
           id,
           title,
           brief,
           ...job,
           ...(origin === undefined ? {} : { origin }),
+          ...(originSurface === undefined ? {} : { originSurface }),
           status: "queued",
           conversationId: child.id,
           createdAt: now,
@@ -196,6 +208,7 @@ export function jobsExtension(options: JobsOptions): Extension {
         if (job.status === "cancelled") return `Job ${id} was stopped.`;
         // Its sandbox couldn't start: its clone is being published.
         if (job.publishing !== undefined) return goingLive(id);
+        if (job.completed || job.asked) return `Job ${id} is finishing its turn; message it after its report.`;
         job.status = "running";
         job.updatedAt = Date.now();
         const input = {
@@ -218,10 +231,12 @@ export function jobsExtension(options: JobsOptions): Extension {
       const { text, stopped, abort } = await api.commit(async (tx) => {
         const job = (await tx.doc(JobsDoc, ROOT_CONVERSATION_ID)).jobs[id];
         if (job === undefined) return { text: `No job ${id}.` };
-        if (["done", "failed", "cancelled"].includes(job.status)) return { text: `Job ${id} already finished.` };
+        if (isTerminalJob(job.status) && job.publishing === undefined) return { text: `Job ${id} already finished.` };
         // A needs_input job's turn may still be going: job_ask beside another call doesn't end it.
-        const abort = ["running", "needs_input"].includes(job.status) ? job.conversationId : undefined;
+        const abort = job.status === "running" || job.status === "needs_input" ? job.conversationId : undefined;
         job.status = "cancelled";
+        job.completed = false;
+        job.asked = false;
         job.updatedAt = Date.now();
         return { text: `Stopped job ${id}.`, stopped: true, abort };
       }, context);

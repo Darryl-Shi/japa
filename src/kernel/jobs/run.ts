@@ -11,7 +11,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { Settings } from "../settings.ts";
 import type { PublishJob } from "./publish.ts";
-import { type Job, JobsDoc, promote, reportText } from "./state.ts";
+import { isTerminalJob, type Job, JobsDoc, promote, reportText } from "./state.ts";
 
 // Both tasks belong to the root conversation and are background: the CoS's Esc and idle waits skip them.
 export const BACKGROUND = { ownership: { kind: "conversation" }, background: true } as const;
@@ -60,9 +60,6 @@ export type JobHooks = {
   /** Job `jobId` ended (its report posted, or stopped): its clone, if kept, is kept 7 days from now. */
   ended(jobId: string): void;
 };
-
-/** The statuses a job ends in: its sandbox is closed then. */
-const FINAL = ["done", "failed", "cancelled"];
 
 /**
  * The `JobRun` task, which delivers one message to a job, publishes the job's changes when the run left it done, and
@@ -134,7 +131,7 @@ export function jobRun(settings: Settings, hooks: JobHooks) {
         // A finished job's sandbox goes first (spec §3.3), with everything it left running; one waiting for an answer
         // keeps it.
         const job = (await runtime.snapshot(JobsDoc, ROOT_CONVERSATION_ID, context))?.jobs[jobId];
-        const ended = job === undefined || FINAL.includes(job.status);
+        const ended = job === undefined || isTerminalJob(job.status);
         if (ended) hooks.closeSandbox(jobId);
         if (report !== undefined) {
           const root = (await runtime.conversation(ROOT_CONVERSATION_ID, context))!;

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { InputSource, Origin } from "./contracts.ts";
+import { JOB_STATUSES } from "./jobs/state.ts";
 import { parseNotes } from "./messaging/attachments.ts";
 
 /** `surface:<surface>:<chat>:<id>`, each part URI-encoded; `id` defaults to a fresh UUID. */
@@ -27,8 +28,6 @@ function messageIdOf(requestId: string | undefined): string | undefined {
     return undefined;
   }
 }
-
-const JOB_STATUSES = ["queued", "running", "needs_input", "done", "failed", "cancelled"];
 
 /**
  * The source of a root input, from its submission's requestId and its text (see `InputSource`): `surface:…` or no

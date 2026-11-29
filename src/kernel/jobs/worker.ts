@@ -69,6 +69,7 @@ const jobComplete = defineTool({
       job.status = "done";
       job.result = summary;
       job.completed = true;
+      job.updatedAt = Date.now();
       return undefined;
     });
     return terminal(refusal ?? "Done.");

@@ -16,7 +16,7 @@ import {
 import { join } from "node:path";
 import { linkSdk } from "../loader.ts";
 import { git, gitError } from "../workspace.ts";
-import type { Job } from "./state.ts";
+import { isActiveJob, type Job } from "./state.ts";
 
 /** How long a kept clone, or the staging archive, stays. */
 const KEEP_MS = 7 * 86_400_000;
@@ -125,7 +125,7 @@ export function jobLife(jobs: Record<string, Job>): (jobId: string) => JobLife {
   return (jobId) => {
     if (!Object.hasOwn(jobs, jobId)) return undefined;
     const { status, publishing } = jobs[jobId]!;
-    const active = status === "queued" || status === "running" || status === "needs_input" || publishing !== undefined;
+    const active = isActiveJob(status) || publishing !== undefined;
     return active ? "active" : "finished";
   };
 }

@@ -44,3 +44,10 @@ export async function loadExtensions(found: FoundExtension[]): Promise<{ extensi
 }
 
 export { linkSdk } from "./sdk-link.ts";
+
+/** The boot-phase adapter named `name` among the extensions' `contract` contributions; the last one wins. */
+export function findAdapter<T extends { name: string }>(extensions: JapaExtension[], contract: string, name: string): T {
+  const found = extensions.flatMap((e) => (e.provides?.[contract] ?? []) as T[]).findLast((a) => a.name === name);
+  if (found === undefined) throw new Error(`No ${contract} adapter "${name}" is installed`);
+  return found;
+}

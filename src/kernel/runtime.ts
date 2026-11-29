@@ -23,12 +23,12 @@ import { jobsExtension, type JobsOptions, reconfigureJobs } from "./jobs/cos.ts"
 import { discoverExtensions, type LoadError, loadExtensions, message } from "./loader.ts";
 import type { Settings } from "./settings.ts";
 import { loadSkills, type Skill, skillsExtension } from "./skills.ts";
+import type { SubmissionIndex } from "./submissions.ts";
 import { cachedCopy, dirHash } from "./workspace.ts";
 
 export type Runtime = ReturnType<typeof createRuntime>;
 
-/** The errors made by `kernelError`. */
-const kernelErrors = new WeakSet<LoadError>();
+const KERNEL_ERROR = Symbol("japa.kernelError");
 
 /**
  * An error the kernel shows in status under `name`: its own (`workspace`, `models`, `sandbox`, ...), or a secrets read
@@ -37,12 +37,12 @@ const kernelErrors = new WeakSet<LoadError>();
  */
 export function kernelError(name: string, error: string): LoadError {
   const made = { name, error };
-  kernelErrors.add(made);
+  Object.defineProperty(made, KERNEL_ERROR, { value: true });
   return made;
 }
 
 /** Whether `error` was made by `kernelError`. */
-export const isKernelError = (error: LoadError) => kernelErrors.has(error);
+export const isKernelError = (error: LoadError) => Boolean((error as Record<symbol, unknown>)[KERNEL_ERROR]);
 
 /** Shown while `<home>/workers`, from when jobs had worker profiles, is still there. */
 const WORKERS_NOTICE = kernelError("workers", "~/.japa/workers/ is no longer used: jobs have no profiles");
@@ -73,6 +73,7 @@ export function createRuntime(input: {
   publish: JobsOptions["publish"]; // a completed job's changes going live
   closeSandbox: JobsOptions["closeSandbox"];
   jobEnded: JobsOptions["ended"]; // a job ended: its kept clone is kept from then
+  submissions?: () => SubmissionIndex | undefined;
   kernel: (extension: string) => KernelContext;
   messaging: MessagingContext; // kernel-internal, given to contract activations only
 }) {
@@ -81,13 +82,21 @@ export function createRuntime(input: {
   const built = new Map<string, Extension>();
   let jobsOptions: JobsOptions | undefined;
   let content: { jobs: Extension; skills: Extension } | undefined; // installed by `reloadContent`
-  let reconciling: Promise<unknown> = Promise.resolve();
-  let refreshing: Promise<unknown> = Promise.resolve();
-  let readErrors: LoadError[] = []; // the secrets reads that threw in the latest `computeStates`, in `errors`
+  let queue: Promise<unknown> = Promise.resolve();
+  const serialize = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = queue.then(fn);
+    queue = run.catch(() => {});
+    return run;
+  };
+  const buckets = new Map<string, LoadError[]>();
+  const syncErrors = () => {
+    runtime.errors.splice(0, runtime.errors.length, ...[...buckets.values()].flat());
+  };
+  buckets.set("initial", [...input.errors]);
 
   const runtime = {
     extensions: input.extensions,
-    errors: input.errors,
+    errors: [...input.errors] as LoadError[],
     /** The extension-built Pi Durable extensions, by japa extension name. */
     built: built as ReadonlyMap<string, Extension>,
     /** The names of the extensions agents may use now, and each loaded extension's state, by name. */
@@ -96,6 +105,11 @@ export function createRuntime(input: {
     capabilities: "",
     /** The skills agents see: the available extensions', with the package's and the user's. */
     skills: new Map<string, Skill>() as ReadonlyMap<string, Skill>,
+    setDiagnostics: (bucket: string, items: LoadError[]) => {
+      if (items.length === 0) buckets.delete(bucket);
+      else buckets.set(bucket, [...items]);
+      syncErrors();
+    },
     refreshCapabilities: () => {
       runtime.capabilities = capabilities({
         extensions: runtime.extensions.filter((e) => runtime.available.has(e.name)),
@@ -104,23 +118,15 @@ export function createRuntime(input: {
     },
     start,
     /**
-     * Recomputes the extensions' states, one call at a time; when the available ones changed, reloads the content
-     * (the skills follow them), resets the root selection and capabilities and, given `root`, reconfigures the
-     * unfinished jobs.
+     * Recomputes the extensions' states, serialized with `reconcile`; when the available ones changed, reloads the
+     * content (the skills follow them), resets the root selection and capabilities and, given `root`, reconfigures
+     * the unfinished jobs.
      */
-    refreshAvailability: (root?: Conversation) => {
-      const run = refreshing.then(() => refreshAvailability(root));
-      refreshing = run.catch(() => {});
-      return run;
-    },
+    refreshAvailability: (root?: Conversation) => serialize(() => refreshAvailability(root)),
     /** Re-applies each unfinished job's agent, so it picks up the current extensions and skills. */
     reconfigure: (root: Conversation) => root.commit((tx) => reconfigureJobs(tx, jobsOptions!), ctx),
-    /** `reconcile`, one at a time. */
-    reconcile: (root: Conversation) => {
-      const run = reconciling.then(() => reconcile(root));
-      reconciling = run.catch(() => {});
-      return run;
-    },
+    /** `reconcile`, serialized with `refreshAvailability`. */
+    reconcile: (root: Conversation) => serialize(() => reconcile(root)),
     /** Disposes the activations of every contract `which` names, newest first. */
     dispose: (which: (contract: string) => boolean) => dispose((a) => which(a.contract)),
   };
@@ -171,7 +177,10 @@ export function createRuntime(input: {
         contentErrors = reloadContent();
       }
     }
-    runtime.errors.push(...errors);
+    for (const e of errors) {
+      const key = `ext:${e.name}`;
+      runtime.setDiagnostics(key, [...(buckets.get(key) ?? []), e]);
+    }
     return [...errors, ...contentErrors];
   }
 
@@ -195,9 +204,7 @@ export function createRuntime(input: {
     }
     runtime.states = states;
     runtime.available = new Set([...states].flatMap(([name, state]) => (state === "on" ? [name] : [])));
-    const stale = readErrors;
-    replaceErrors((e) => stale.includes(e), failed);
-    readErrors = failed;
+    runtime.setDiagnostics("secrets", failed);
     for (const [error, hit] of Map.groupBy(failed, (f) => f.error)) {
       console.error(`${hit.map((f) => f.name).join(", ")}: ${error}`);
     }
@@ -234,7 +241,7 @@ export function createRuntime(input: {
     const all = skillsOf(() => true);
     const skills = skillsOf((name) => runtime.available.has(name)).skills;
     const errors = [...all.errors, ...(existsSync(join(home, "workers")) ? [WORKERS_NOTICE] : [])];
-    replaceErrors((e) => e.name.startsWith("skill:") || e === WORKERS_NOTICE, errors);
+    runtime.setDiagnostics("content", errors);
     runtime.skills = skills;
     const skillsExt = skillsExtension(skills);
     jobsOptions = {
@@ -248,6 +255,7 @@ export function createRuntime(input: {
       publish: input.publish,
       closeSandbox: input.closeSandbox,
       ended: input.jobEnded,
+      ...(input.submissions?.() !== undefined && { submissions: input.submissions() }),
     };
     const jobs = jobsExtension(jobsOptions);
     registry.install(skillsExt);
@@ -262,11 +270,6 @@ export function createRuntime(input: {
     const picked = activations.filter(which);
     activations.splice(0, activations.length, ...activations.filter((a) => !which(a)));
     for (const a of picked.reverse()) await a.dispose();
-  }
-
-  /** Replaces the errors matching `stale` with `fresh`. */
-  function replaceErrors(stale: (e: LoadError) => boolean, fresh: LoadError[]) {
-    runtime.errors.splice(0, runtime.errors.length, ...runtime.errors.filter((e) => !stale(e)), ...fresh);
   }
 
   /**
@@ -307,7 +310,15 @@ export function createRuntime(input: {
       .filter((e) => Object.keys(e.provides ?? {}).some((name) => CONTRACTS.get(name)?.phase === "boot"))
       .map((e) => `${e.name}: storage/secrets changes apply after a restart`);
 
-    replaceErrors((e) => names.has(e.name) && !isKernelError(e), loadErrors);
+    const initial = buckets.get("initial");
+    if (initial !== undefined) {
+      buckets.set("initial", initial.filter((e) => !names.has(e.name) || isKernelError(e)));
+    }
+    for (const name of names) {
+      runtime.setDiagnostics(`ext:${name}`, loadErrors.filter((e) => e.name === name));
+    }
+    const extra = loadErrors.filter((e) => !names.has(e.name));
+    runtime.setDiagnostics("reconcile", extra);
     const errors = [...loadErrors, ...(await start(loaded, ACTIVATION_ORDER))];
     await root.commit((tx) => reconfigureJobs(tx, jobsOptions!), ctx);
     return { errors, notices };

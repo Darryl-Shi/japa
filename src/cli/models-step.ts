@@ -3,8 +3,7 @@
 // and memory upkeep use the same model.
 import type { Credential } from "@earendil-works/pi-ai";
 import type { ModelRef } from "@earendil-works/pi-durable";
-import { envKeyName } from "../kernel/boot.ts";
-import { byFeatured, describe, deviceId } from "../kernel/credentials.ts";
+import { byFeatured, describe, deviceId, envKeyName } from "../kernel/credentials.ts";
 import { checkModel, loadSettings, readUserSettings, saveSettings, setPath } from "../kernel/settings.ts";
 import { interactionFor, openInBrowser, quittable } from "./auth-interaction.ts";
 import type { SetupContext } from "./context.ts";

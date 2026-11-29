@@ -3,11 +3,10 @@
 import { createModels, type CredentialStore, type Models, type Provider } from "@earendil-works/pi-ai";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { findAdapter } from "../kernel/boot.ts";
 import type { SecretsAdapter, SecretsStore } from "../kernel/contracts.ts";
 import { secretsCredentialStore } from "../kernel/credentials.ts";
 import type { JapaExtension } from "../kernel/extension.ts";
-import { discoverExtensions, linkSdk, loadExtensions } from "../kernel/loader.ts";
+import { discoverExtensions, findAdapter, linkSdk, loadExtensions } from "../kernel/loader.ts";
 import { loadSettings } from "../kernel/settings.ts";
 import { ensureWorkspace } from "../kernel/workspace.ts";
 import { APP } from "./layout.ts";

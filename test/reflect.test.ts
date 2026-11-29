@@ -755,3 +755,46 @@ test("leftover context settings are ignored", async () => {
   expect(bootErrors(daemon)).toEqual([]);
   await daemon.close();
 });
+
+test("a concurrent memory_remember during Reflect's merge pass is not clobbered by an ID shift", async () => {
+  const { daemon, faux } = await bootTest({ memory: { maxFacts: 3 } });
+  const hold = held();
+  route(faux, (system) => {
+    if (reflecting(system)) {
+      return save(
+        profile(
+          { op: "add", text: "Ada likes tea", evidence: "I like tea" },
+          { op: "add", text: "Ada runs marathons", evidence: "I run marathons" },
+          { op: "add", text: "Ada lives in Oslo", evidence: "I live in Oslo" },
+          { op: "add", text: "Ada has two cats", evidence: "I have two cats" },
+        ),
+      );
+    }
+    if (system.startsWith("Merge")) {
+      return hold.wait(
+        save({
+          facts: [
+            { op: "delete", id: "1" },
+            { op: "delete", id: "3" },
+            { op: "update", id: "2", text: "Ada loves tea and running" },
+          ],
+        }),
+      );
+    }
+  });
+  await ask(daemon, "I like tea, I run marathons, I live in Oslo, and I have two cats");
+  await resetDone(daemon);
+  const runningReflect = daemon.reflect();
+  await waitFor(hold.started);
+  // While the merge model is thinking, simulate a concurrent `memory_remember` on the live MemoryDoc.
+  await daemon.root.commit(async (tx) => {
+    const doc = await tx.doc(MemoryDoc, ROOT_CONVERSATION_ID);
+    applyFactOps(doc, [{ op: "add", text: "Ada plays piano" }], Date.now());
+  }, ctx);
+  hold.release();
+  await runningReflect;
+  const facts = await factTexts(daemon);
+  expect(facts).toContain("Ada plays piano");
+  expect(facts).toContain("Ada loves tea and running");
+  await daemon.close();
+});

@@ -1,4 +1,4 @@
-import type { Credential, CredentialStore } from "@earendil-works/pi-ai";
+import type { Credential, CredentialStore, Models } from "@earendil-works/pi-ai";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -113,4 +113,26 @@ export function secretsCredentialStore(store: SecretsStore): CredentialStore {
         await store.delete(providerId + CREDENTIAL);
       }),
   };
+}
+
+/** The `*_API_KEY` environment variable `provider`'s auth resolution looks up, if any (the first one asked). */
+export async function envKeyName(models: Models, provider: string): Promise<string | undefined> {
+  const asked: string[] = [];
+  const ctx = { env: async (name: string) => void asked.push(name), fileExists: async () => false };
+  await models.getProvider(provider)?.auth.apiKey?.resolve({ ctx, signal: new AbortController().signal }).catch(() => {});
+  return asked.find((name) => name.endsWith("_API_KEY"));
+}
+
+/**
+ * The error for a `provider` without credentials: run `japa setup`, or use its API key env var (the first `*_API_KEY` its auth
+ * looks up) and its file in `secretsDir`; undefined when it has credentials.
+ */
+export async function missingKey(models: Models, provider: string, secretsDir: string): Promise<string | undefined> {
+  if ((await models.checkAuth(provider)) !== undefined) return undefined;
+  const envVar = await envKeyName(models, provider);
+  const file = join(secretsDir, `${provider}.apiKey`);
+  return (
+    `No credentials for ${provider}. Run japa setup to sign in or add an API key` +
+    `${envVar === undefined ? ", or write the key" : `, or set ${envVar} or write the key`} to ${file}, then restart.`
+  );
 }

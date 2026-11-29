@@ -1,7 +1,14 @@
 import { defineDoc, type ConversationId, type EntryId } from "@earendil-works/pi-durable";
 import type { ThinkingLevel } from "../settings.ts";
 
-export type JobStatus = "queued" | "running" | "needs_input" | "done" | "failed" | "cancelled";
+export const JOB_STATUSES = ["queued", "running", "needs_input", "done", "failed", "cancelled"] as const;
+export type JobStatus = (typeof JOB_STATUSES)[number];
+
+export const isActiveJob = (status: JobStatus): boolean =>
+  status === "queued" || status === "running" || status === "needs_input";
+
+export const isTerminalJob = (status: JobStatus): boolean =>
+  status === "done" || status === "failed" || status === "cancelled";
 
 /**
  * A job. `model` (`<provider>/<modelId>`) and `thinking` are what it runs on; one stored before jobs had them has
@@ -25,6 +32,7 @@ export type Job = {
   asked?: boolean; // job_ask called in the run not yet reported
   publishing?: number; // going live (see run.ts): the seq of the report its outcome line goes on
   origin?: EntryId; // the root input whose run started it; none on jobs started before origins were kept
+  originSurface?: { surface: string; chat?: string }; // human surface/chat whose turn started it, if any
 };
 
 /** Why job `n` can't be messaged, nor its sandbox start, while it's `publishing`. */
@@ -71,7 +79,7 @@ function cut(text: string): string {
 
 export const DAY = 86_400_000;
 
-const active = (j: Job) => j.status === "queued" || j.status === "running" || j.status === "needs_input";
+const active = (j: Job) => isActiveJob(j.status);
 
 /** Active jobs, and finished ones updated in the last 24 hours. */
 export function recent(jobs: Job[], now = Date.now()): Job[] {

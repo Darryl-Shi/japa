@@ -308,12 +308,6 @@ export function reflection({ models, settings }: { models: Models; settings: Set
           drops.tooLong += tooLong.length - kept.length + second.tooLong.length;
         }
         // Until the Sort has run, the facts are version 2 ones, of every kind: only the Sort may fold them to the cap.
-        if (memory.sorted && overCap(memory.facts, settings.memory)) {
-          const merged = await ask<{ facts: unknown }>(merge(settings.memory), listed(memory.facts), saveMerge, runtime.signal);
-          // Only updates and deletes: an add would be a new item no evidence backs.
-          ops.push(...wellFormed(merged?.facts).filter((o) => o.op !== "add"));
-        }
-
         // A malformed page write is dropped; a page over the cap gets one shorten pass and is dropped if still over.
         const writes: PageWrite[] = [];
         for (const raw of Array.isArray(saved.pages) ? saved.pages : []) {
@@ -336,16 +330,15 @@ export function reflection({ models, settings }: { models: Models; settings: Set
         }
 
         let stale: string[] = []; // reset on each attempt of the commit below
-        // One commit applies the operations to the memory as it stands now — so a `memory_remember` or
-        // `memory_forget` made while the models ran survives — and either continues with the next chunk or ends the
-        // task. `through` marks the checkpoint as changed (it differs from the previous one), so the task keeps going.
+        let toMerge: { id: string; text: string }[] | undefined;
+        // Commit 1: apply proven/shortened ops to the live memory (so concurrent `memory_remember` / `memory_forget`
+        // survive with real committed IDs), advance `reflectedThrough`, and write non-stale pages.
         await runtime.commit(async (tx) => {
           const draft = await tx.doc(MemoryDoc, ROOT_CONVERSATION_ID);
           const before = draft.sorted ? [] : draft.facts.map((f) => ({ ...f }));
           applyFactOps(draft, ops, now);
           // Until the Sort has run, nothing truncates the facts, and one deleted stays searchable for the Sort to see.
-          if (draft.sorted) draft.facts = truncateToCap(draft.facts, settings.memory); // a no-op under the cap
-          else keepRemoved(draft, before);
+          if (!draft.sorted) keepRemoved(draft, before);
           draft.reflectedThrough = piece.through;
           // A page changed since the reflection was shown it (or created meanwhile) keeps that change.
           const scratchpad = writes.length > 0 ? await tx.doc(ScratchpadDoc, ROOT_CONVERSATION_ID) : undefined;
@@ -358,10 +351,34 @@ export function reflection({ models, settings }: { models: Models; settings: Set
             }
             writePage(scratchpad!, write.title, write.text, now);
           }
+          if (draft.sorted && overCap(draft.facts, settings.memory)) {
+            toMerge = draft.facts.map((f) => ({ id: f.id, text: f.text }));
+            return undefined;
+          }
+          if (draft.sorted) draft.facts = truncateToCap(draft.facts, settings.memory);
+          toMerge = undefined;
           return piece.more
             ? { status: "running", checkpoint: { phase: "reflect", through: piece.through } }
             : { status: "terminal", outcome: { status: "completed", result: null } };
         }, context);
+
+        // Commit 2 (only when sorted and over cap): run the merge model on real committed IDs, then apply only
+        // operations targeting IDs whose text hasn't concurrently changed.
+        if (toMerge !== undefined) {
+          const snapshotById = new Map(toMerge.map((f) => [f.id, f.text]));
+          const merged = await ask<{ facts: unknown }>(merge(settings.memory), listed(toMerge), saveMerge, runtime.signal);
+          const mergeOps = wellFormed(merged?.facts).filter((o) => o.op !== "add");
+          await runtime.commit(async (tx) => {
+            const draft = await tx.doc(MemoryDoc, ROOT_CONVERSATION_ID);
+            const liveById = new Map(draft.facts.map((f) => [f.id, f.text]));
+            const safeOps = mergeOps.filter((o) => liveById.get(o.id) === snapshotById.get(o.id));
+            applyFactOps(draft, safeOps, now);
+            draft.facts = truncateToCap(draft.facts, settings.memory);
+            return piece.more
+              ? { status: "running", checkpoint: { phase: "reflect", through: piece.through } }
+              : { status: "terminal", outcome: { status: "completed", result: null } };
+          }, context);
+        }
         const summary = report({ ...drops, stalePages: stale });
         if (summary !== undefined) console.warn(summary);
       },

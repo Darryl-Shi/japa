@@ -52,7 +52,7 @@ export function writePage(
     pad.pages.push(page);
   } else {
     page.text = text;
-    page.updatedAt = now;
+    page.updatedAt = Math.max(now, page.updatedAt + 1);
     delete page.archivedAt;
   }
   let others = active(pad).filter((p) => p !== page);

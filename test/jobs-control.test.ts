@@ -198,3 +198,48 @@ test.skipIf(NO_BWRAP)("the CoS's prompt shows running jobs on the board", async 
   expect(prompt).toContain('- 1 "Work" running');
   await daemon.close();
 });
+
+test("job_stop cancels a publishing job and job_message refuses a job finishing its turn", async () => {
+  const { daemon, faux } = await bootTest();
+  await daemon.harness.commit(async (tx) => {
+    const conv = await tx.createConversation({ ownership: { kind: "ownerless" } });
+    const doc = await tx.doc(JobsDoc, ROOT_CONVERSATION_ID);
+    doc.nextId = 3;
+    doc.jobs["1"] = {
+      id: "1",
+      title: "Pub",
+      brief: "b",
+      status: "done",
+      conversationId: conv.id,
+      createdAt: 1,
+      updatedAt: 1,
+      seq: 1,
+      reported: [],
+      publishing: 1,
+    };
+    doc.jobs["2"] = {
+      id: "2",
+      title: "Settling",
+      brief: "b",
+      status: "done",
+      conversationId: conv.id,
+      createdAt: 1,
+      updatedAt: 1,
+      seq: 0,
+      reported: [],
+      completed: true,
+    };
+  }, ctx);
+
+  script(faux, (_role, text) => {
+    if (text === "msg 2") return call("job_message", { id: "2", text: "more", mode: "followup" });
+    if (text === "stop 1") return call("job_stop", { id: "1" });
+  });
+
+  await ask(daemon, "msg 2");
+  expect((await texts(daemon.root, "toolResult")).at(-1)).toBe("Job 2 is finishing its turn; message it after its report.");
+  await ask(daemon, "stop 1");
+  expect((await texts(daemon.root, "toolResult")).at(-1)).toBe("Stopped job 1.");
+  expect((await jobs(daemon))["1"]!.status).toBe("cancelled");
+  await daemon.close();
+});

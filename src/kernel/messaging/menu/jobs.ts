@@ -1,5 +1,5 @@
 import type { MessagingContext } from "../../contracts.ts";
-import type { Job, JobStatus } from "../../jobs/state.ts";
+import { isActiveJob, type Job, type JobStatus } from "../../jobs/state.ts";
 import type { Settings } from "../../settings.ts";
 import { ago, dur, type Nav, PAGE, type Page } from "./nav.ts";
 
@@ -24,7 +24,7 @@ const LABEL = 64;
 const BRIEF = 800;
 
 /** Queued, running or waiting for an answer: not finished. */
-export const isActive = (j: Job) => j.status === "queued" || j.status === "running" || j.status === "needs_input";
+export const isActive = (j: Job) => isActiveJob(j.status);
 const statusName = (status: JobStatus) => status.replace("_", " ");
 
 /** `text` cut to `max` characters, ending `…` when cut. */
