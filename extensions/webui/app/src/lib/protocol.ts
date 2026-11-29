@@ -19,18 +19,19 @@ export type WebuiRequest = {
 };
 
 /**
- * One transcript line, projected from the root conversation as `japa chat` does. `user` is only a person's input; a
- * background job's report is a `report` (its title and status from the report's header, `text` its body without the
- * header, with any publish outcome line); any other kernel-posted input (schedule wakes, secret notes, `[japa]` notes,
- * sign-in reports) is a `note` shown as-is.
+ * One transcript line, projected from the root conversation as `japa chat` does. `user` is only a person's input;
+ * `assistant` is text sent via `message_user`; lines marked `internal: true` (`thought`, `tool`, `report`, `note`, and
+ * internal `info`) appear only when Activity is shown.
  */
 export type Line =
   | { kind: "user"; text: string; files?: FileView[] }
-  | { kind: "assistant" | "tool" | "info"; text: string }
+  | { kind: "assistant"; text: string }
+  | { kind: "thought"; text: string; internal: true }
+  | { kind: "tool" | "info"; text: string; internal?: true }
   /** A file the CoS sent (`send_file`), with its caption (markdown). */
   | { kind: "file"; file: FileView; caption?: string }
-  | { kind: "report"; jobId: string; title: string; status: string; text: string }
-  | { kind: "note"; text: string };
+  | { kind: "report"; jobId: string; title: string; status: string; text: string; internal?: true }
+  | { kind: "note"; text: string; internal?: true };
 
 /**
  * A file as the browser sees it: `id` is an opaque, stable reference (the entry id and the file's index) resolved by

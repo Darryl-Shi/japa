@@ -1,7 +1,7 @@
 // The Settings bridge: the web UI's view of the kernel's `AdminContext` (the same code paths as Telegram's menus), and
 // the sign-in flows run through it.
 import { join } from "node:path";
-import { type AdminContext, type ExtensionInfo, liveness, type SurfaceContext } from "japa/sdk";
+import { type AdminContext, type ExtensionInfo, isActiveJob, liveness, type SurfaceContext } from "japa/sdk";
 import type {
   ChangeView,
   ExtensionView,
@@ -14,7 +14,6 @@ import { createFlows, type Flows } from "./flows.ts";
 
 /** The chat an update started from the web UI is asked in. */
 export const WEB_CHAT = { adapter: "webui", chat: "web" } as const;
-const ACTIVE = ["queued", "running", "needs_input"];
 const CHANGES = 10;
 
 export type SettingsOptions = {
@@ -73,7 +72,7 @@ export function settingsBridge(
   async function activeJobs(): Promise<number> {
     if (options.activeJobs) return options.activeJobs();
     let count = 0;
-    const watch = await ctx.jobs((jobs) => (count = jobs.filter((j) => ACTIVE.includes(j.status)).length));
+    const watch = await ctx.jobs((jobs) => (count = jobs.filter((j) => isActiveJob(j.status)).length));
     await watch.stop();
     return count;
   }

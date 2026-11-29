@@ -67,7 +67,7 @@ export type {
   TriggerContext,
 } from "./kernel/contracts.ts";
 export { defineJapaExtension } from "./kernel/extension.ts";
-export { board, JobDoc, JobsDoc } from "./kernel/jobs/state.ts";
+export { board, isActiveJob, JobDoc, JobsDoc } from "./kernel/jobs/state.ts";
 export { splitMessage } from "./kernel/messaging/split.ts";
 export type { Job } from "./kernel/jobs/state.ts";
 export type { Change } from "./kernel/changes.ts";
@@ -76,3 +76,10 @@ export { liveness } from "./kernel/update-state.ts";
 export type { ExtensionState } from "./kernel/availability.ts";
 export type { SecretRequest } from "./kernel/secret-requests.ts";
 export type { Authorize, AuthorizeContext, JapaExtension } from "./kernel/extension.ts";
+export {
+  applyTranscriptEvents,
+  emptyTranscriptState,
+  type TranscriptFile,
+  type TranscriptLine,
+  type TranscriptState,
+} from "./kernel/transcript.ts";

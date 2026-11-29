@@ -14,7 +14,7 @@ import { webuiCommand } from "../src/cli/webui-users.ts";
 import { boot } from "../src/kernel/boot.ts";
 import type { JapaExtension } from "../src/kernel/extension.ts";
 import { bootErrors, bootTest, probe, REPO_EXTENSIONS, testKit } from "./helpers.ts";
-import { texts } from "./jobs-helpers.ts";
+import { say, tell, texts } from "./jobs-helpers.ts";
 
 // The suite turns the web UI off (vitest.config.ts); this file is about it.
 const autostart = process.env.JAPA_WEBUI_AUTOSTART;
@@ -285,7 +285,7 @@ test("a web submission reaches the CoS from webui/web, once per id, and its repl
   await users(home, ["add", "bob", "--password-stdin"], "bob-password");
   const bob = await stream((await signIn(base, "bob", "bob-password"))!);
 
-  faux.setResponses([fauxAssistantMessage([fauxText("Hi from japa")])]);
+  faux.setResponses([tell("Hi from japa"), say("done")]);
   const submit = (id: string) =>
     fetch(`${base}/api/submit`, {
       method: "POST",
@@ -294,10 +294,10 @@ test("a web submission reaches the CoS from webui/web, once per id, and its repl
     });
   expect((await submit("abc-1")).status).toBe(204);
   await vi.waitFor(() => expect(JSON.stringify(raw)).toContain('"requestId":"surface:webui:web:abc-1"'));
-  await vi.waitFor(() => expect(JSON.stringify(live)).toContain("Hi from japa"));
+  await vi.waitFor(() => expect(live).toContainEqual({ type: "lines", lines: [{ kind: "assistant", text: "Hi from japa" }] }));
   expect(live).toContainEqual({ type: "lines", lines: [{ kind: "user", text: "hello web" }] });
   expect(live).toContainEqual({ type: "busy", busy: false });
-  await vi.waitFor(() => expect(JSON.stringify(bob.seen)).toContain("Hi from japa"));
+  await vi.waitFor(() => expect(bob.seen).toContainEqual({ type: "lines", lines: [{ kind: "assistant", text: "Hi from japa" }] }));
   expect(bob.seen).toContainEqual({ type: "lines", lines: [{ kind: "user", text: "hello web" }] });
 
   expect((await submit("abc-1")).status).toBe(204);

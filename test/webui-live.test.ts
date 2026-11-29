@@ -14,7 +14,23 @@ const assistant = (text: string, tools: string[] = []) => ({
   model: [
     {
       role: "assistant",
-      content: [{ type: "text", text }, ...tools.map((name) => ({ type: "toolCall", name, id: name, arguments: {} }))],
+      content: [
+        ...(text === "" ? [] : [{ type: "text", text }]),
+        ...tools.map((name) => ({ type: "toolCall", name, id: name, arguments: {} })),
+      ],
+    },
+  ],
+});
+const told = (text: string) => ({
+  kind: "pi.message",
+  model: [
+    {
+      role: "toolResult",
+      toolCallId: "m1",
+      toolName: "message_user",
+      isError: false,
+      content: [{ type: "text", text: "Sent." }],
+      details: { message: { text } },
     },
   ],
 });
@@ -33,7 +49,7 @@ function subscribed() {
 
 test("a subscriber gets a snapshot at once", () => {
   const hub = createHub();
-  hub.events([snapshot([user("hi"), assistant("hello")])]);
+  hub.events([snapshot([user("hi"), told("hello")])]);
   const seen: LiveEvent[] = [];
   hub.subscribe((e) => seen.push(e), () => {});
   expect(seen).toEqual([
@@ -54,7 +70,7 @@ test("a subscriber gets a snapshot at once", () => {
   ]);
 });
 
-test("reset handoffs and compaction summaries are hidden; tools and errors are lines", () => {
+test("reset handoffs and compaction summaries are hidden; thoughts, tools, and background info are internal", () => {
   const { hub, seen } = subscribed();
   hub.events([
     snapshot(
@@ -73,8 +89,8 @@ test("reset handoffs and compaction summaries are hidden; tools and errors are l
     type: "transcript",
     lines: [
       { kind: "user", text: "a" },
-      { kind: "assistant", text: "done" },
-      { kind: "tool", text: "⚙ web_search" },
+      { kind: "thought", text: "done", internal: true },
+      { kind: "tool", text: "⚙ web_search", internal: true },
       { kind: "info", text: "boom" },
     ],
     streaming: "",
@@ -100,7 +116,7 @@ test("updates are minimal: busy, delta, lines and a cleared stream", () => {
     { type: "delta", text: "lo" },
   ]);
   seen.length = 0;
-  hub.events([end(assistant("Hello")), ev("run_end")]);
+  hub.events([end(told("Hello")), ev("run_end")]);
   expect(seen).toEqual([
     { type: "lines", lines: [{ kind: "assistant", text: "Hello" }] },
     { type: "streaming", text: "" },
@@ -108,7 +124,7 @@ test("updates are minimal: busy, delta, lines and a cleared stream", () => {
   ]);
   seen.length = 0;
   hub.events([ev("auto_retry_start", { errorMessage: "overloaded" })]);
-  expect(seen).toEqual([{ type: "lines", lines: [{ kind: "info", text: "retrying: overloaded" }] }]);
+  expect(seen).toEqual([{ type: "lines", lines: [{ kind: "info", text: "retrying: overloaded", internal: true }] }]);
 });
 
 test("a stream that restarts is replaced, and a fresh snapshot rewrites the transcript", () => {
@@ -118,7 +134,7 @@ test("a stream that restarts is replaced, and a fresh snapshot rewrites the tran
   seen.length = 0;
   hub.events([end(assistant("first")), delta("sec")]);
   expect(seen).toEqual([
-    { type: "lines", lines: [{ kind: "assistant", text: "first" }] },
+    { type: "lines", lines: [{ kind: "thought", text: "first", internal: true }] },
     { type: "streaming", text: "sec" },
   ]);
   seen.length = 0;
@@ -250,8 +266,8 @@ test("a file the CoS sent is a file line with its caption, never its path; a fai
   expect(seen.at(-1)).toMatchObject({
     lines: [
       { kind: "user", text: "send it" },
-      { kind: "assistant", text: "Here it is." },
-      { kind: "tool", text: "⚙ send_file" },
+      { kind: "thought", text: "Here it is.", internal: true },
+      { kind: "tool", text: "⚙ send_file", internal: true },
       { kind: "file", file: { id: "e3-0", name: "todo.md", mimeType: "text/markdown", size: 1024 }, caption: "Your **list**" },
     ],
   });
@@ -335,12 +351,12 @@ test("user entries map by their source: a person's a user line, a job report a r
   hub.events([end(withId(3, user("[schedule] wake")))], sources);
   expect(hub.snapshot().lines).toEqual([
     { kind: "user", text: '[job abc "x" done] typed' },
-    { kind: "report", jobId: "7", title: "Find", status: "done", text: "Found it." },
+    { kind: "report", jobId: "7", title: "Find", status: "done", text: "Found it.", internal: true },
     { kind: "user", text: "no source" },
-    { kind: "note", text: "[schedule] wake" },
+    { kind: "note", text: "[schedule] wake", internal: true },
   ]);
   // Live updates carry the new kinds unchanged.
-  expect(seen.at(-1)).toEqual({ type: "lines", lines: [{ kind: "note", text: "[schedule] wake" }] });
+  expect(seen.at(-1)).toEqual({ type: "lines", lines: [{ kind: "note", text: "[schedule] wake", internal: true }] });
 });
 
 test("startLive passes each batch's sources to the projection", async () => {
@@ -355,6 +371,42 @@ test("startLive passes each batch's sources to the projection", async () => {
     jobs: async (l) => (l([]), watch),
     secrets: { pending: async (l: (p: never[]) => void) => (l([]), watch) } as never,
   });
-  expect(live.snapshot().lines).toEqual([{ kind: "note", text: "[japa] Rolled back" }]);
+  expect(live.snapshot().lines).toEqual([{ kind: "note", text: "[japa] Rolled back", internal: true }]);
   await live.stop();
+});
+
+test("Activity visibility separates human-facing lines from internal turns and proactive errors", () => {
+  const { hub } = subscribed();
+  const sources = new Map<EntryId, InputSource>([
+    [1 as EntryId, { type: "person", surface: "webui", chat: "web", text: "hello", files: [] }],
+    [2 as EntryId, { type: "note", from: "schedule" }],
+  ]);
+  hub.events(
+    [
+      snapshot([
+        { id: 1, ...user("hello") },
+        assistant("thinking...", ["message_user"]),
+        told("Hi!"),
+        { kind: "pi.message", model: [{ role: "assistant", content: [], errorMessage: "human hiccup" }] },
+        { id: 2, ...user("[schedule] tick") },
+        assistant("quietly skipping"),
+        { kind: "pi.message", model: [{ role: "assistant", content: [], errorMessage: "bg error" }] },
+      ]),
+    ],
+    sources,
+  );
+  const all = hub.snapshot().lines;
+  const visible = all.filter((l) => !("internal" in l && l.internal));
+  expect(visible).toEqual([
+    { kind: "user", text: "hello" },
+    { kind: "assistant", text: "Hi!" },
+    { kind: "info", text: "human hiccup" },
+  ]);
+  expect(all.filter((l) => "internal" in l && l.internal).map((l) => l.kind)).toEqual([
+    "thought",
+    "tool",
+    "note",
+    "thought",
+    "info",
+  ]);
 });

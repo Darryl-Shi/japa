@@ -815,9 +815,9 @@ The change is theme only. It uses no generative UI and no OpenUI Lang, and the C
 - **Shapes and depth.** Hairline 1px borders, soft large radii (about 12–16px on cards and inputs, fully rounded pills on buttons and chips), very subtle shadows, and lots of whitespace.
 - **Layout:**
   - A centred reading column, about 720px wide.
-  - A slim top bar: the `japa` wordmark, a connection/busy indicator (a small dot plus "thinking…"), and buttons for Jobs and Status.
+  - A slim top bar: the `japa` wordmark, a connection/busy indicator (a small dot plus "thinking…"), and buttons for Activity, Jobs, Desktop, and Settings.
   - A pill-shaped, auto-growing composer pinned to the bottom. Enter sends and Shift+Enter adds a newline. A send button becomes Stop while the CoS is busy, and Esc also stops.
-  - User turns (a person's input only) appear as soft grey bubbles aligned right. Assistant turns are unboxed text aligned left. Tool calls are small muted chips (`⚙ tool_name`), and info and errors are muted inline notes, as are kernel notes (schedule wakes, `[secret … provided]`, `[japa] …`). A job report is a left-aligned, hairline-bordered rounded card: "Job report", the job's title and a status pill like the Jobs panel's, then the report as markdown (rendered like assistant text), clipped past about 12 lines with a keyboard-accessible Show more / Show less. Optimistic bubbles settle only against user lines.
+  - Default transcript shows user turns (soft grey bubbles right-aligned), human-facing `message_user` replies (unboxed markdown left-aligned), `send_file` cards, and errors on human turns. Toggling **Activity** (`japa chat -v` / `--verbose` and `Ctrl+O` in the gateway) reveals internal items (`internal: true`): CoS thoughts, tool call chips (`⚙ tool_name`), job report cards, kernel notes, retries, background errors, and live thought streaming. Optimistic bubbles settle only against user lines.
   - The empty state is a quiet centred greeting.
 - **Jobs panel.** A slide-over panel on the right, a full-screen sheet on narrow screens. Active jobs (queued / running / needs input) come first, then recent finished ones. Each row shows the id, title, a status pill and a one-line progress / question / result; it expands to show the brief and the full detail. It updates live.
 - **Status view.** A sheet showing the model, each extension with its summary, state and status line, and errors.
@@ -966,14 +966,16 @@ The submitted input has the same shape as today (`string`, or text plus image pa
 
 ### Delivery through the reply stream
 
-- `Reply` becomes `{ cursor; origin; text; file?: OutgoingFile }`.
+- Root turns are **silent by default**: plain assistant text is internal reasoning and never emitted on `root.replies`.
+- Explicit human communication uses `message_user({ text, urgent? })` (CoS root tool) or `send_file({ path, caption? })`.
+- `Reply` is `{ cursor; origin; text; file?: OutgoingFile }`.
 - `OutgoingFile = { path; name; mimeType; size; caption?: string }`, exported from the SDK.
-- `root.replies` now yields, in transcript order:
-  - each finished assistant message with text (as today);
-  - each successful `send_file` result, as a reply whose `file` is set and whose `text` is the caption or `""`.
-- Text the CoS wrote before calling the tool is therefore delivered before the file.
-- The same cursor covers both kinds, so a file not yet delivered when the daemon stops is delivered after the restart. A delivered file is not sent again.
-- Routing is unchanged: to the chat the turn came from, and proactive turns (job reports, schedules) to the owner on each messaging adapter.
+- `root.replies` yields, in transcript order:
+  - each successful `message_user` result (`origin` is `"proactive"` when `urgent: true`, else the turn's resolved origin);
+  - each successful `send_file` result, as a reply whose `file` is set and whose `text` is the caption or `""`;
+  - assistant `errorMessage` values on human-initiated turns only.
+- The same cursor covers all kinds, so a message or file not yet delivered when the daemon stops is delivered after the restart, without duplicates.
+- Routing: replies on a human turn return to the chat the turn came from; replies triggered by a job's report route back to the job's `originSurface` (captured at `job_start`) unless `urgent: true` overrides to `"proactive"`; other proactive turns route to the owner on each messaging adapter.
 - The file is read from disk at delivery time. If it's gone by then, the chat gets `Couldn't send <name>: it no longer exists at <path>.`
 
 ### Messaging adapter contract

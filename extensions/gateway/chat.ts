@@ -10,8 +10,8 @@ const editorTheme = {
   selectList: { selectedPrefix: plain, selectedText: plain, description: plain, scrollInfo: plain, noMatch: plain },
 };
 
-/** Interactive chat with the daemon in `home`; resolves when the user quits with Ctrl+C. */
-export async function runChat(home: string): Promise<void> {
+/** Interactive chat with the daemon in `home` (Ctrl+O toggles Activity); resolves when the user quits with Ctrl+C. */
+export async function runChat(home: string, options?: { verbose?: boolean }): Promise<void> {
   const client = await connect(home);
   const tui = new TuiMainScreen(new ProcessTerminal());
   const history = new Container();
@@ -25,6 +25,7 @@ export async function runChat(home: string): Promise<void> {
   tui.setFocus(editor);
 
   let t: Transcript = { lines: [], streaming: "", busy: false };
+  let showActivity = options?.verbose ?? false;
   let jobs: Job[] = [];
   let secrets: SecretRequest[] = [];
   let dismissed = false; // Esc hides the secret prompt until the requests change
@@ -57,10 +58,14 @@ export async function runChat(home: string): Promise<void> {
   };
   const render = () => {
     history.clear();
-    for (const line of t.lines) history.addChild(new Text(lineText(line), 1, 0));
-    if (t.streaming !== "") history.addChild(new Text(t.streaming, 1, 0));
+    for (const line of t.lines) {
+      if (!showActivity && "internal" in line && line.internal) continue;
+      history.addChild(new Text(lineText(line), 1, 0));
+    }
+    if (showActivity && t.streaming !== "") history.addChild(new Text(t.streaming, 1, 0));
     jobBoard.setText(board(Object.fromEntries(jobs.map((j) => [j.id, j]))) ?? "");
-    status.setText(t.busy ? "thinking…" : "");
+    const statusParts = [t.busy ? "thinking…" : "", showActivity ? "activity: on (Ctrl+O)" : ""].filter(Boolean);
+    status.setText(statusParts.join(" · "));
     tui.requestRender();
   };
   client.onMessage((m) => {
@@ -80,6 +85,11 @@ export async function runChat(home: string): Promise<void> {
 
   let quitting = false;
   tui.addInputListener((data) => {
+    if (matchesKey(data, "ctrl+o")) {
+      showActivity = !showActivity;
+      render();
+      return { consume: true };
+    }
     if (matchesKey(data, "escape") && t.busy && prompt === undefined) client.send({ type: "abort" });
     // Ctrl-X declines the request the prompt shows.
     if (matchesKey(data, "ctrl+x") && prompt !== undefined) {

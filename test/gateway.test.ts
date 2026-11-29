@@ -4,13 +4,13 @@ import { createConnection } from "node:net";
 import { expect, test, vi } from "vitest";
 import { connect } from "../extensions/gateway/client.ts";
 import { join } from "node:path";
-import { applyEvents, type Transcript } from "../extensions/gateway/transcript.ts";
+import { applyEvents, lineText, type Transcript } from "../extensions/gateway/transcript.ts";
 import { type ServerMessage, socketPath } from "../extensions/gateway/protocol.ts";
 import { boot } from "../src/kernel/boot.ts";
 import type { Status } from "../src/kernel/contracts.ts";
 import type { SecretRequest } from "../src/kernel/secret-requests.ts";
 import { bootErrors, bootTest, NO_BWRAP, probe, tempHome, testKit, waitFor } from "./helpers.ts";
-import { call, script, texts } from "./jobs-helpers.ts";
+import { call, say, script, texts } from "./jobs-helpers.ts";
 
 test("attach, submit, and receive the answer", async () => {
   const { daemon, faux, home } = await bootTest();
@@ -174,7 +174,7 @@ test("the transcript shows a line with the path of each file the CoS sent", asyn
   script(faux, (role, text) => {
     if (role === "user" && text === "send it") return call("send_file", { path, caption: "The report" });
     if (role === "user" && text === "send nothing") return call("send_file", { path: join(home, "missing.pdf") });
-    return undefined;
+    return say("");
   });
   const client = await connect(home);
   let t: Transcript = { lines: [], streaming: "", busy: false };
@@ -186,18 +186,21 @@ test("the transcript shows a line with the path of each file the CoS sent", asyn
   await vi.waitFor(() =>
     expect(t.lines).toEqual([
       { kind: "user", text: "send it" },
-      { kind: "tool", text: "⚙ send_file" },
-      { kind: "tool", text: `📎 ${path}` },
-      { kind: "assistant", text: "ok" },
+      { kind: "tool", text: "⚙ send_file", internal: true },
+      {
+        kind: "file",
+        file: { id: expect.any(String), path, name: "report.pdf", mimeType: "application/pdf", size: 4, upload: false },
+        caption: "The report",
+      },
     ]),
   );
+  expect(lineText(t.lines[2]!)).toBe(`📎 ${path}\nThe report`);
   client.send({ type: "submit", text: "send nothing" });
   // A failed send_file shows no file line.
   await vi.waitFor(() =>
-    expect(t.lines.slice(4)).toEqual([
+    expect(t.lines.slice(3)).toEqual([
       { kind: "user", text: "send nothing" },
-      { kind: "tool", text: "⚙ send_file" },
-      { kind: "assistant", text: "ok" },
+      { kind: "tool", text: "⚙ send_file", internal: true },
     ]),
   );
   client.close();

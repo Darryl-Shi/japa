@@ -26,6 +26,7 @@
   const desktopDock = new MediaQuery("min-width: 1000px", true);
 
   let jobsOpen = $state(false);
+  let activityOpen = $state(false);
   let settingsOpen = $state(false);
   let settingsSection = $state<Section | undefined>();
   let desktopOpen = $state(false);
@@ -124,10 +125,12 @@
   attached={live.attached}
   busy={live.busy}
   {activeJobs}
+  {activityOpen}
   {desktopOpen}
   {settingsOpen}
   wide={settingsWide || desktopDocked}
   user={data.user}
+  onactivity={() => (activityOpen = !activityOpen)}
   onjobs={() => (jobsOpen = true)}
   ondesktop={() => (desktopOpen = !desktopOpen)}
   onsettings={toggleSettings}
@@ -152,6 +155,7 @@
           streaming={live.streaming}
           pending={live.pending}
           busy={live.busy}
+          showActivity={activityOpen}
           oninfo={(text) => live.info(text)}
         />
       </main>

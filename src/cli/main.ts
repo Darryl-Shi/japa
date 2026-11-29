@@ -26,7 +26,8 @@ const USAGE = `Usage: japa <command>
 
 Commands:
   daemon   Run japa in the foreground
-  chat     Chat with japa
+  chat [--verbose|-v]
+           Chat with japa (Ctrl+O toggles Activity)
   status   Show the model, extensions, and errors
   check <skill|extension> <name>
            Check a skill or extension in the current directory
@@ -48,11 +49,14 @@ Commands:
 
 async function daemon(home: string): Promise<void> {
   // A daemon whose event loop is stuck ends itself, and the service starts it afresh.
-  watchForStalls();
+  const stopWatchdog = watchForStalls();
   const d = await boot({ home, updater: chatUpdater(APP, home) });
   console.log(`japa is running (${socketPath(home)})`);
   for (const e of d.status().errors) console.error(`${e.name}: ${e.error}`);
-  const stop = () => void d.close();
+  const stop = () => {
+    stopWatchdog();
+    void d.close();
+  };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
 }
@@ -117,7 +121,7 @@ function versionText(): string {
 
 const commands: Record<string, (home: string) => Promise<void>> = {
   daemon,
-  chat: runChat,
+  chat: (home) => runChat(home, { verbose: process.argv.includes("--verbose") || process.argv.includes("-v") }),
   status,
   check: checkCommand,
   rollback,

@@ -14,18 +14,23 @@
     streaming,
     pending,
     busy,
+    showActivity = false,
     oninfo,
   }: {
     lines: Line[];
     streaming: string;
     pending: PendingMessage[];
     busy: boolean;
+    showActivity?: boolean;
     /** Shows a note in the transcript (a failed download's message). */
     oninfo: (text: string) => void;
   } = $props();
 
-  const empty = $derived(lines.length === 0 && streaming === "" && pending.length === 0);
-  const streamingHtml = $derived(streaming === "" ? "" : renderMarkdown(streaming));
+  const visibleLines = $derived(showActivity ? lines : lines.filter((l) => !("internal" in l && l.internal)));
+  const empty = $derived(
+    visibleLines.length === 0 && (!showActivity || streaming === "") && pending.length === 0 && !busy,
+  );
+  const streamingHtml = $derived(showActivity && streaming !== "" ? renderMarkdown(streaming) : "");
 
   // Follow new content while the reader is at (or near) the bottom; leave them alone once they scroll up.
   let follow = true;
@@ -39,7 +44,7 @@
 
   $effect(() => {
     // Track everything that grows the transcript.
-    void [lines.length, streamingHtml, pending.length, busy];
+    void [visibleLines.length, streamingHtml, pending.length, busy];
     if (!follow) return;
     // Hidden behind the Settings page: leave the page's scroll alone.
     if (document.getElementById("main")?.offsetParent === null) return;
@@ -95,11 +100,11 @@
   {#if empty}
     <div class="empty" in:fade={{ duration: duration(200) }}>
       <p class="greeting">What can I do for you?</p>
-      <p class="sub">Ask anything. Replies, tool calls and job reports show up here.</p>
+      <p class="sub">Ask anything. Messages and files appear here when ready.</p>
     </div>
   {:else}
     <ol class="lines" aria-label="Conversation">
-      {#each lines as line, i (i)}
+      {#each visibleLines as line, i (i)}
         <li class="line {line.kind}" in:fade={{ duration: duration(150) }}>
           {#if line.kind === "user"}
             <div class="sent">
@@ -116,6 +121,8 @@
             <FileCard file={line.file} caption={line.caption} {oninfo} />
           {:else if line.kind === "assistant"}
             <div class="markdown">{@html renderMarkdown(line.text)}</div>
+          {:else if line.kind === "thought"}
+            <p class="thought">{line.text}</p>
           {:else if line.kind === "tool"}
             <span class="chip">{line.text}</span>
           {:else if line.kind === "report"}
@@ -126,7 +133,7 @@
           {/if}
         </li>
       {/each}
-      {#if streaming !== ""}
+      {#if showActivity && streaming !== ""}
         <li class="line assistant streaming" aria-busy="true">
           <div class="markdown">{@html streamingHtml}</div>
         </li>
@@ -265,6 +272,15 @@
   .note::before {
     content: "— ";
     color: var(--text-faint);
+  }
+
+  .thought {
+    margin: 0;
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    font-style: italic;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .dots {

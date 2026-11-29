@@ -1,15 +1,16 @@
-import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { type AgentEvent, CompactionEntry } from "@earendil-works/pi-durable";
 import { expect, test, vi } from "vitest";
 import { connect } from "../extensions/gateway/client.ts";
 import { applyEvents, type Line, lineText, type Transcript } from "../extensions/gateway/transcript.ts";
 import { bootTest, resetDone } from "./helpers.ts";
-import { ask, script } from "./jobs-helpers.ts";
+import { ask, say, script, tell } from "./jobs-helpers.ts";
+
+const visible = (lines: readonly Line[]) => lines.filter((l) => !("internal" in l && l.internal));
 
 test("transcript shows the exchange from real gateway events", async () => {
   const { daemon, faux, home } = await bootTest();
-  faux.setResponses([fauxAssistantMessage([fauxText("Hi there")])]);
+  faux.setResponses([tell("Hi there"), say("done")]);
   const client = await connect(home);
   let t: Transcript = { lines: [{ kind: "info", text: "stale" }], streaming: "", busy: false };
   client.onMessage((m) => {
@@ -19,11 +20,13 @@ test("transcript shows the exchange from real gateway events", async () => {
   await vi.waitFor(() => expect(t.lines).toEqual([]));
   client.send({ type: "submit", text: "hello" });
   await vi.waitFor(() =>
-    expect(t.lines).toEqual([
+    expect(visible(t.lines)).toEqual([
       { kind: "user", text: "hello" },
       { kind: "assistant", text: "Hi there" },
     ]),
   );
+  expect(t.lines).toContainEqual({ kind: "thought", text: "done", internal: true });
+  expect(t.lines).toContainEqual({ kind: "tool", text: "⚙ message_user", internal: true });
   expect(t.busy).toBe(false);
   client.close();
   await daemon.close();
@@ -31,7 +34,7 @@ test("transcript shows the exchange from real gateway events", async () => {
 
 test("surfaces keep the whole history and hide the carry-over", async () => {
   const { daemon, faux, home } = await bootTest();
-  script(faux, () => undefined);
+  script(faux, (role) => (role === "user" ? tell("ok") : say("")));
   const attach = async () => {
     const client = await connect(home);
     const view = { t: { lines: [], streaming: "", busy: false } as Transcript, client, attached: false };
@@ -55,8 +58,8 @@ test("surfaces keep the whole history and hide the carry-over", async () => {
     { kind: "user", text: "after" },
     { kind: "assistant", text: "ok" },
   ];
-  await vi.waitFor(() => expect(live.t.lines).toEqual(expected));
-  await vi.waitFor(() => expect(later.t.lines).toEqual(expected));
+  await vi.waitFor(() => expect(visible(live.t.lines)).toEqual(expected));
+  await vi.waitFor(() => expect(visible(later.t.lines)).toEqual(expected));
   live.client.close();
   later.client.close();
   await daemon.close();
@@ -64,7 +67,7 @@ test("surfaces keep the whole history and hide the carry-over", async () => {
 
 test("surfaces show the history across a compaction once and hide its summary", async () => {
   const { daemon, faux, home } = await bootTest();
-  script(faux, () => undefined);
+  script(faux, (role) => (role === "user" ? tell("ok") : say("")));
   await ask(daemon, "one");
   await ask(daemon, "two");
   const page = await daemon.root.entries({}, 200, undefined, ctx);
@@ -81,29 +84,42 @@ test("surfaces show the history across a compaction once and hide its summary", 
   });
   client.send({ type: "attach" });
   await vi.waitFor(() =>
-    expect(t.lines.map((l) => l.text)).toEqual(["one", "ok", "two", "ok", "three", "ok"]),
+    expect(visible(t.lines).map((l) => (l.kind === "file" ? l.file.path : l.text))).toEqual([
+      "one",
+      "ok",
+      "two",
+      "ok",
+      "three",
+      "ok",
+    ]),
   );
   client.close();
   await daemon.close();
 });
 
-test("tool calls and errors become their own lines", () => {
-  const message = { role: "assistant", content: [{ type: "toolCall", name: "read" }], errorMessage: "boom" };
+test("tool calls, thoughts and errors become their own lines and format via lineText", () => {
+  const message = {
+    role: "assistant",
+    content: [{ type: "text", text: "hmm" }, { type: "toolCall", name: "read" }],
+    errorMessage: "boom",
+  };
   const event = { type: "message_end", entry: { model: [message] } } as unknown as AgentEvent;
   const t = applyEvents({ lines: [], streaming: "partial", busy: true }, [event]);
   expect(t).toEqual({
     lines: [
-      { kind: "tool", text: "\u2699 read" },
+      { kind: "thought", text: "hmm", internal: true },
+      { kind: "tool", text: "\u2699 read", internal: true },
       { kind: "info", text: "boom" },
     ],
     streaming: "",
     busy: true,
   });
+  expect(lineText(t.lines[0]!)).toBe("\x1b[2m⋯ hmm\x1b[22m");
 });
 
 test("japa chat shows a job report and a kernel note apart from a person's input", async () => {
   const { daemon, faux, home } = await bootTest();
-  script(faux, () => undefined);
+  script(faux, (role) => (role === "user" ? tell("ok") : say("")));
   const client = await connect(home);
   let t: Transcript = { lines: [], streaming: "", busy: false };
   let attached = false;
@@ -114,7 +130,7 @@ test("japa chat shows a job report and a kernel note apart from a person's input
   client.send({ type: "attach" });
   await vi.waitFor(() => expect(attached).toBe(true));
   client.send({ type: "submit", text: '[job 1 "x" done] typed' });
-  await vi.waitFor(() => expect(t.lines).toHaveLength(2));
+  await vi.waitFor(() => expect(visible(t.lines)).toHaveLength(2));
   await daemon.root.waitForIdle(ctx);
   await (
     await daemon.root.submit(
@@ -125,14 +141,17 @@ test("japa chat shows a job report and a kernel note apart from a person's input
   await (await daemon.root.submit({ type: "input", content: "[schedule] wake", requestId: "trigger:schedule:k" }, ctx)).wait(ctx);
   const expected: Line[] = [
     { kind: "user", text: '[job 1 "x" done] typed' },
+    { kind: "tool", text: "⚙ message_user", internal: true },
     { kind: "assistant", text: "ok" },
-    { kind: "report", jobId: "4", title: 'Say "hi"', status: "failed", text: "It broke." },
+    { kind: "report", jobId: "4", title: 'Say "hi"', status: "failed", text: "It broke.", internal: true },
+    { kind: "tool", text: "⚙ message_user", internal: true },
     { kind: "assistant", text: "ok" },
-    { kind: "note", text: "[schedule] wake" },
+    { kind: "note", text: "[schedule] wake", internal: true },
+    { kind: "tool", text: "⚙ message_user", internal: true },
     { kind: "assistant", text: "ok" },
   ];
   await vi.waitFor(() => expect(t.lines).toEqual(expected));
-  expect(t.lines.map(lineText).slice(0, 5)).toEqual([
+  expect(t.lines.map(lineText).filter((s) => s !== "⚙ message_user").slice(0, 5)).toEqual([
     '› [job 1 "x" done] typed',
     "ok",
     '◆ job "Say "hi"" failed\nIt broke.',

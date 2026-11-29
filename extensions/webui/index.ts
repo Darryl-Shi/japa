@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   defineJapaExtension,
   type Dispose,
+  isActiveJob,
   type JapaExtension,
   type KernelContext,
   type Surface,
@@ -54,8 +55,6 @@ async function desktopView(): Promise<DesktopView> {
   return { available: true, state, text, password: await handle.password() };
 }
 
-const ACTIVE = new Set(["queued", "running", "needs_input"]);
-
 /** The extension, serving the build in `buildDir` (default ./build; tests point it elsewhere). */
 export function webuiExtension(options: { buildDir?: string } = {}): JapaExtension {
   const buildDir = options.buildDir ?? BUILD_DIR;
@@ -91,7 +90,7 @@ export function webuiExtension(options: { buildDir?: string } = {}): JapaExtensi
     const settingsApi =
       ctx.admin === undefined
         ? undefined
-        : settingsBridge(ctx.admin, ctx, { activeJobs: () => live.snapshot().jobs.filter((j) => ACTIVE.has(j.status)).length });
+        : settingsBridge(ctx.admin, ctx, { activeJobs: () => live.snapshot().jobs.filter((j) => isActiveJob(j.status)).length });
     const bridge: WebuiBridge = {
       subscribe: (send, close) => live.subscribe(send, close),
       submit: (text, mode, id) => ctx.root.submit(text, mode, { surface: "webui", chat: "web", id }),

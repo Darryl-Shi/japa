@@ -6,10 +6,12 @@
     attached,
     busy,
     activeJobs,
+    activityOpen = false,
     desktopOpen,
     settingsOpen,
     wide,
     user,
+    onactivity,
     onjobs,
     ondesktop,
     onsettings,
@@ -18,12 +20,14 @@
     attached: boolean;
     busy: boolean;
     activeJobs: number;
+    activityOpen?: boolean;
     desktopOpen: boolean;
     settingsOpen: boolean;
     /** Full width (a docked panel or the Settings page is open), not the chat column. */
     wide: boolean;
     /** The signed-in user's name. */
     user: string;
+    onactivity: (e: MouseEvent) => void;
     onjobs: (e: MouseEvent) => void;
     ondesktop: (e: MouseEvent) => void;
     onsettings: (e: MouseEvent) => void;
@@ -51,6 +55,7 @@
       <span class="label">{label}</span>
     </p>
     <nav class="actions" aria-label="Panels">
+      <button class="btn ghost" type="button" onclick={onactivity} aria-pressed={activityOpen}>Activity</button>
       <button class="btn ghost" type="button" onclick={onjobs} aria-haspopup="dialog">
         Jobs
         {#if activeJobs > 0}
@@ -170,6 +175,11 @@
     margin-left: auto;
     display: flex;
     gap: 0.25rem;
+  }
+
+  .actions button[aria-pressed="true"] {
+    background: var(--bg-soft);
+    color: var(--text);
   }
 
   .account {
