@@ -63,6 +63,11 @@ export function acceptedHost(host: string, bind: string, extra: readonly string[
 }
 
 /** The request listener. */
+export function acceptedOrigin(origin: string | undefined, host: string): boolean {
+  const lower = origin?.toLowerCase();
+  return lower === `http://${host}` || lower === `https://${host}`;
+}
+
 export function pipeline(deps: PipelineDeps): (req: IncomingMessage, res: ServerResponse) => void {
   const now = deps.now ?? Date.now;
   const throttle = new Throttle();
@@ -86,7 +91,7 @@ export function pipeline(deps: PipelineDeps): (req: IncomingMessage, res: Server
     const host = req.headers.host?.toLowerCase();
     if (host === undefined || !acceptedHost(host, deps.bind, deps.hosts)) return send(res, 403, "Refused");
     const method = req.method ?? "GET";
-    if (method !== "GET" && method !== "HEAD" && req.headers.origin?.toLowerCase() !== `http://${host}`) {
+    if (method !== "GET" && method !== "HEAD" && !acceptedOrigin(req.headers.origin, host)) {
       return send(res, 403, "Refused");
     }
 
@@ -267,7 +272,7 @@ export function desktopProxy(deps: ProxyDeps): {
     const host = req.headers.host?.toLowerCase();
     if (host === undefined || !acceptedHost(host, deps.bind, deps.hosts)) return refuse(socket, "403 Forbidden");
     if (path !== API.desktopWs) return refuse(socket, "404 Not Found");
-    if (req.headers.origin?.toLowerCase() !== `http://${host}`) return refuse(socket, "403 Forbidden");
+    if (!acceptedOrigin(req.headers.origin, host)) return refuse(socket, "403 Forbidden");
     if ((await signedIn(req.headers.cookie)) === undefined) return refuse(socket, "401 Unauthorized");
     if ((req.headers.upgrade ?? "").toLowerCase() !== "websocket") return refuse(socket, "400 Bad Request");
     const handle = desktop();

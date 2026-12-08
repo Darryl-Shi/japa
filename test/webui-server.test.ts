@@ -113,6 +113,7 @@ test("names listed in hosts are accepted on any port, with a matching Origin for
   const post = (origin: string) =>
     statusFor(port, "japa.example.corp:7337", { method: "POST", origin, body });
   expect(await post("http://japa.example.corp:7337")).toBe(303);
+  expect(await post("https://japa.example.corp:7337")).toBe(303);
   expect(await post("http://japa.example.corp:7338")).toBe(403);
   expect(await post("http://evil.example")).toBe(403);
 });
