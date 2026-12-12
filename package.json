@@ -20,20 +20,24 @@
   },
   "dependencies": {
     "@clack/prompts": "^1.8.1",
+    "@discordjs/rest": "^2.6.3",
     "@earendil-works/chord": "^1.0.4",
     "@earendil-works/pi-ai": "^1.0.4",
     "@earendil-works/pi-durable": "^1.0.4",
     "@earendil-works/pi-tui": "^1.0.4",
     "@novnc/novnc": "^1.7.0",
+    "discord-api-types": "^0.38.62",
     "marked": "18.0.11",
     "playwright-core": "^1.64.0",
-    "unpdf": "1.8.1"
+    "unpdf": "1.8.1",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@sveltejs/adapter-node": "^5.5.7",
     "@sveltejs/kit": "^2.70.3",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@types/node": "^26.6.4",
+    "@types/ws": "^8.18.2",
     "@typescript/native": "npm:typescript@^7.0.2",
     "svelte": "^5.57.2",
     "svelte-check": "^4.7.6",

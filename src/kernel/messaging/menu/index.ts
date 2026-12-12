@@ -54,7 +54,7 @@ export function createMenu(
   jobs: () => Job[],
 ) {
   const run = randomUUID().slice(0, 8);
-  const navs = { s: createNav("s", run), j: createNav("j", run), u: createNav("u", run) };
+  const navs = { s: createNav("s", run, adapter.secretForms), j: createNav("j", run), u: createNav("u", run) };
   const activeJobs = () => jobs().filter(isActive).length;
   /** The chat `m` came from, where an update it starts reports. */
   const from = (m: Incoming) => ({ adapter: adapter.name, chat: m.chat });
@@ -78,7 +78,7 @@ export function createMenu(
   /** Saves the open time of the secret input waiting as `secretInput`, or clears it; cancels an input it can't save. */
   const mark = async () => {
     const input = waiting()?.pending();
-    const opened = input?.secret ? input.opened : undefined;
+    const opened = input?.secret && !input.form ? input.opened : undefined;
     if (opened === marked) return;
     try {
       await messaging.saveSecretInput(adapter.name, opened);
@@ -133,6 +133,7 @@ export function createMenu(
 
     /** Whether a screen is waiting for the owner's next text, and has for less than `INPUT_MS`. */
     pendingInput: live,
+    pendingForm: () => waiting()?.pending()?.form,
 
     /** Ends an input that waited `INPUT_MS`, as if cancelled. */
     async expire() {
@@ -152,7 +153,7 @@ export function createMenu(
       const where = at ?? { chat: m.chat, messageId: undefined };
       let outcome: string;
       try {
-        if (input.secret) {
+        if (input.secret && !input.form) {
           const notice = () => adapter.send(m.chat, { markdown: UNDELETED }).catch(() => {});
           await adapter.delete(m.chat, m.messageId).catch(notice);
           await messaging.recordSecretMessage(`${adapter.name}:${m.id}`);

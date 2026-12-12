@@ -107,6 +107,7 @@ describe("extensions", { timeout: 60_000 }, () => {
   test("a packaged extension checked in japa's checkout loads in place (its relative imports resolve)", async () => {
     const root = fileURLToPath(new URL("..", import.meta.url));
     expect(await check("extension", "schedule", root, tempHome())).toEqual([]);
+    expect(await check("extension", "discord", root, tempHome())).toEqual([]);
   });
 
   test("an extension with a type error fails with the compiler output", async () => {

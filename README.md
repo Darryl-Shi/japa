@@ -186,9 +186,9 @@ The first run walks through, in order:
    `~/.japa/secrets` (mode 600): an API key as `<provider>.apiKey` (just the key — you can also write this file
    yourself), a sign-in as `<provider>.credential`, which japa refreshes as needed.
 3. **Model.** Pick the model; background jobs and memory upkeep use it too unless you say no and pick others.
-4. **Integrations.** Only those that need something from you — a Telegram bot token, a Parallel or Brave Search
+4. **Integrations.** Only those that need something from you — a Telegram or Discord bot token, a Parallel or Brave Search
    key, a Google sign-in (see Google) — are listed: pick any to set up now (none by default), or later by running
-   `japa setup` again (the search keys also from Telegram's `/settings` once it's connected); until then japa doesn't
+   `japa setup` again (the search keys also from `/settings` in Telegram or Discord); until then japa doesn't
    see them. Anything with a default isn't asked about at all (the desktop just works, see Desktop); change it later
    by asking the CoS.
 5. **Background service.** Installs and starts `japa service` (see Running), so japa keeps running after you log
@@ -350,7 +350,7 @@ japa enters safe mode by itself after three crashes within five minutes. A setup
 ## Web UI
 
 japa also serves a chat app in your browser, on by default, at **http://127.0.0.1:7337**. It shows the same
-conversation as `japa chat` and Telegram — messages from any of them, the CoS's replies streaming in, tool calls,
+conversation as `japa chat`, Telegram and Discord — messages from any of them, the CoS's replies streaming in, tool calls,
 job reports (each a "Job report" card with the job's title, a status pill and the report, long ones folded behind
 Show more), and japa's own notes such as schedule wakes as muted lines — plus a live Jobs panel, a Desktop panel, Settings and a card for pending secret requests. Enter sends (while
 the CoS is replying, it steers the reply), Shift+Enter adds a line, Stop or Esc stops the reply. Any number of
@@ -569,6 +569,32 @@ except when the two commits' dependencies differ: it reinstalls them, which need
 runs, `/update` says so. Progress is recorded in `~/.japa/update.json` and logged to
 `~/.japa/logs/update.log`. It needs japa running as the service or `japa daemon`; with a foreground daemon,
 the report asks you to restart it yourself.
+
+## Discord
+
+Discord ships with japa. It connects once you set a bot token and works only in a **one-to-one DM** with the bot.
+Server channels, threads, group DMs and other bots are ignored. The DM shares japa's one conversation with the web UI,
+`japa chat` and Telegram.
+
+1. Create a dedicated application in the [Discord Developer Portal](https://discord.com/developers/applications).
+   Under **Bot**, reset and copy its token. Leave the privileged intents off and the Interactions Endpoint URL empty.
+2. Under **Installation**, enable **Guild Install**, choose the `bot` and `applications.commands` scopes and use
+   the install link to add the bot to a server you share. It needs no server permissions. This lets you open a DM
+   from the bot's profile. Allow direct messages from that server's members.
+3. Paste the token into `japa setup` → Integrations → `discord`, or the web UI's Settings → Extensions → `discord`
+   (`discord.botToken`). `japa status` shows the connected bot's name.
+4. DM the bot. It replies with your Discord user ID. In `japa chat` or the web chat, ask the CoS to set
+   `extensions.discord.owner` to that ID **as a string** (keep the full ID in quotes). Anyone else gets only their
+   own ID. Send `/status` in the DM to check the connection.
+
+Use `/jobs`, `/status`, `/settings` and `/update` as on Telegram. Long menus use dropdowns. Replies arrive in the DM,
+with typing indicators and Discord markdown. Proactive notifications go to each configured messaging adapter's owner.
+Send files with or without text (20 MB total per message); japa handles them as on Telegram. It sends files up to
+10 MB back to Discord and gives the host path for larger files.
+
+For a requested secret or a secret in `/settings`, choose **Enter secret** and submit the form. Discord delivers
+the value to the bot without posting it in the DM. Don't paste secrets into chat: the bot can't delete your messages.
+You can also use `japa chat` or the web UI to answer a request, or choose **Decline**.
 
 ## Desktop
 

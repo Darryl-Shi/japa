@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { OutgoingMessage } from "../../contracts.ts";
 import { message } from "../../loader.ts";
 
@@ -5,7 +6,7 @@ export type Button = { label: string; action: string };
 /** A screen: renders with `outcome`, a pre-formatted first line, if given. */
 export type Page = (outcome?: string) => Promise<OutgoingMessage>;
 /** A value a screen asked for (at `opened`): the owner's next text, applied, then `then` shown with the outcome. */
-export type Input = { secret: boolean; apply: (text: string) => Promise<string>; then: Page; opened: number };
+export type Input = { secret: boolean; form?: string; apply: (text: string) => Promise<string>; then: Page; opened: number };
 export type Nav = ReturnType<typeof createNav>;
 
 /** Buttons per page of a list. */
@@ -49,7 +50,7 @@ export function dur(ms: number): string {
  * button's action, `<run>:<scope>:<n>`, maps in memory to what pressing it shows; the newest `KEEP` are kept. A button
  * remembers the screen it was made on, where an error pressing it is shown as `✗ <message>`.
  */
-export function createNav(scope: "s" | "j" | "u", run: string) {
+export function createNav(scope: "s" | "j" | "u", run: string, secretForms = false) {
   let next = 0;
   let shown: Page | undefined; // the screen being rendered: the origin of the buttons made meanwhile
   let input: Input | undefined;
@@ -128,7 +129,7 @@ export function createNav(scope: "s" | "j" | "u", run: string) {
 
     /**
      * Asks for a value, typed as the owner's next message, with `Cancel` showing `cancel`; `apply` gets it and
-     * `then` is shown with its reply. A `secret` one is deleted at once.
+     * `then` is shown with its reply. Secrets use a private form where supported, else are deleted at once.
      */
     ask: ({ title, prompt, secret = false, apply, then, cancel }: {
       title: string;
@@ -139,10 +140,12 @@ export function createNav(scope: "s" | "j" | "u", run: string) {
       cancel: Page;
     }): Page =>
       async (outcome) => {
-        const send = "Send the new value as your next message.";
+        const form = secret && secretForms ? randomUUID() : undefined;
+        const send = form ? "Use Enter secret below. Don't paste it in chat." : "Send the new value as your next message.";
         const body = prompt === undefined ? send : `${prompt}\n\n${send}`;
         const shown = nav.screen({ title, body, rows: [[nav.button("Cancel", cancel)]], outcome });
-        input = { secret, apply, then, opened: Date.now() };
+        if (form) shown.secretForm = form;
+        input = { secret, form, apply, then, opened: Date.now() };
         return shown;
       },
 

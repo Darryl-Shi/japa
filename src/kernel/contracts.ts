@@ -146,6 +146,8 @@ export interface MessagingAdapter {
   delete(chat: string, messageId: string): Promise<void>;
   typing(chat: string): Promise<void>; // shows "typing…" for a few seconds
   commands(list: { name: string; description: string }[]): Promise<void>; // registers slash commands
+  /** Collect secrets in a form instead of asking for a deletable chat message. */
+  secretForms?: boolean;
   /** Sends a file the CoS sent (read from `f.path` now), its caption as markdown; returns the message id. */
   sendFile?(chat: string, f: OutgoingFile): Promise<string>;
   /** The largest file `sendFile` can send, in bytes; larger ones are sent as a text line naming their path. */
@@ -168,6 +170,8 @@ export type Incoming = {
   command?: string; // "jobs" for "/jobs"
   action?: string; // a pressed button's action
   replyTo?: string; // the id of the message this one replies to
+  /** `text` is a private form submission for this exact prompt, never a conversation input. */
+  secretForm?: string;
 };
 
 export type OutgoingMessage = {
@@ -175,6 +179,8 @@ export type OutgoingMessage = {
   buttons?: { label: string; action: string }[][];
   /** Show this message with the platform's reply input, `placeholder` as its hint; ignored without such a UI. */
   input?: { placeholder: string };
+  /** Offer a secret form and return this token with its submission (adapters with `secretForms`). */
+  secretForm?: string;
 };
 
 export type TriggerContext = { home: string; emit(event: { key: string; text: string }): Promise<void> };
@@ -349,7 +355,7 @@ export type Contract<C = unknown> = {
 /** Checks that `c` is an object whose named fields have the given `typeof`. */
 function requireFields(
   c: unknown,
-  fields: Record<string, "string" | "number" | "function" | "object">,
+  fields: Record<string, "string" | "number" | "function" | "object" | "boolean">,
 ): string | undefined {
   if (typeof c !== "object" || c === null) return "must be an object";
   const o = c as Record<string, unknown>;
@@ -362,7 +368,7 @@ function requireFields(
 }
 
 /** Like `requireFields`, for fields that may be absent. */
-function optionalFields(c: unknown, fields: Record<string, "string" | "number" | "function">): string | undefined {
+function optionalFields(c: unknown, fields: Record<string, "string" | "number" | "function" | "boolean">): string | undefined {
   const o = c as Record<string, unknown>;
   const present = Object.entries(fields).filter(([field]) => o[field] !== undefined);
   return requireFields(c, Object.fromEntries(present));
@@ -408,7 +414,7 @@ const CORE_CONTRACTS: Contract[] = [
         delete: "function",
         typing: "function",
         commands: "function",
-      }) ?? optionalFields(c, { sendFile: "function", maxFileBytes: "number" }),
+      }) ?? optionalFields(c, { sendFile: "function", maxFileBytes: "number", secretForms: "boolean" }),
     activate: (c, ctx, messaging) => startMessaging(c as MessagingAdapter, ctx, messaging),
   },
   {

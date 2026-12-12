@@ -1,6 +1,22 @@
 # japa: current changes
 
-This file carries eight specs, each the contract for its ticket: files in and out of the web UI (run-mvkf4hte-v8wn), job reports and kernel notes no longer shown as user messages (run-mv99v71i-371c), the Web UI section in `japa setup`, web UI Settings, Desktop view and no Status sheet (run-mv82kuec-kxa9), the installer menu (Install / Update / Uninstall, JAPA-4), the `webui` browser chat surface (JAPA-2, since extended with password users, JAPA-5), files in and out (JAPA-1), and Docker hosting (JAPA-3).
+This file carries nine specs: Discord DMs, files in and out of the web UI (run-mvkf4hte-v8wn), job reports and kernel notes no longer shown as user messages (run-mv99v71i-371c), the Web UI section in `japa setup`, web UI Settings, Desktop view and no Status sheet (run-mv82kuec-kxa9), the installer menu (Install / Update / Uninstall, JAPA-4), the `webui` browser chat surface (JAPA-2, since extended with password users, JAPA-5), files in and out (JAPA-1), and Docker hosting (JAPA-3).
+
+# japa: Discord DMs
+
+`discord` is a packaged messaging adapter. It stays dormant without `discord.botToken`, available through Integrations
+or Settings → Extensions. It connects outbound to Discord's gateway with only the Direct Messages intent. It accepts
+one-to-one bot DMs and bot-DM interactions only. Server channels, threads, group DMs, webhooks and bots are ignored.
+
+- `extensions.discord.owner` is the Discord user ID as a string. It is also the kernel chat key: the adapter resolves
+  it to a DM channel for replies, proactive messages and update reports. Other users get their own ID only.
+- The shared messaging surface owns merging, routing, typing, menus and file handling. `/jobs`, `/status`, `/settings`
+  and `/update` are DM slash commands with buttons or dropdowns. Discord messages are split at 2,000 characters;
+  downloads are capped at 20 MiB per DM and uploads at 10 MiB per file, with the shared host-path fallback.
+- Discord can't delete an owner's message. Adapters with `secretForms: true` get an `OutgoingMessage.secretForm`
+  token on a secret prompt or a settings screen asking for a secret. Submit it as `Incoming.secretForm` with the
+  value in `text`. Only that pending request or live settings input can consume it. Expired or cancelled forms never
+  enter the conversation. Other adapters retain their reply-and-delete flow.
 
 # japa: files in and out of the web UI
 

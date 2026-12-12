@@ -1,3 +1,9 @@
+# Progress — Discord DMs
+
+- [x] Packaged `discord` adapter: DM-only gateway, owner pairing, slash menus, typing, proactive messages and files.
+- [x] Secret forms for requests and settings: Discord can't delete an owner's DM. Stale submissions are discarded.
+- [x] Local WebSocket and REST tests in `test/discord.test.ts`, setup discovery, extension smoke check and docs.
+
 # Progress — desktop browser freeze fix (2026-11-02)
 
 The desktop's Chromium froze for ~21 h on oracle: its GPU process died, the crash handler (crashpad) attached to dump

@@ -45,8 +45,14 @@ export async function createPrompts(
     let prompt: string | undefined;
     let decline: string | undefined;
     try {
-      const markdown = `japa needs \`${r.name}\`: ${r.why}. Reply to this message with it; I'll delete your reply at once.`;
-      prompt = await adapter.send(owner, { markdown, input: { placeholder: `Paste ${r.name}` } });
+      const need = `japa needs \`${r.name}\`: ${r.why}.`;
+      const question = adapter.secretForms
+        ? { markdown: `${need} Use Enter secret below. Don't paste it in chat.`, secretForm: `request:${r.id}` }
+        : {
+            markdown: `${need} Reply to this message with it; I'll delete your reply at once.`,
+            input: { placeholder: `Paste ${r.name}` },
+          };
+      prompt = await adapter.send(owner, question);
       const buttons = [[{ label: "Decline", action: `${DECLINE}${r.id}` }]];
       decline = await adapter.send(owner, { markdown: `Don't want to provide \`${r.name}\`?`, buttons });
       prompts = [...prompts, { requestId: r.id, chat: owner, prompt, decline }];
@@ -80,10 +86,24 @@ export async function createPrompts(
      * secret that can't be used: deleted, recorded as `by` (so it is dropped if delivered again), never submitted.
      */
     async reply(m: Incoming, by: string) {
+      if (m.secretForm !== undefined) {
+        if (!adapter.secretForms || !m.secretForm.startsWith("request:")) return false;
+        const p = prompts.find((q) => `request:${q.requestId}` === m.secretForm && q.chat === m.chat);
+        if (p === undefined || m.text === undefined) await adapter.send(m.chat, { markdown: STALE });
+        else {
+          await kernel.surface.secrets.fulfil(p.requestId, m.text, by);
+          await remove(p);
+        }
+        return true;
+      }
       if (m.replyTo === undefined) return false;
       const p = prompts.find((q) => q.prompt === m.replyTo || q.decline === m.replyTo);
+      if (!p && !history.includes(m.replyTo)) return false;
+      if (adapter.secretForms) {
+        await adapter.send(m.chat, { markdown: "Use Enter secret instead. If you pasted a secret, delete your message." });
+        return true;
+      }
       if (p === undefined) {
-        if (!history.includes(m.replyTo)) return false;
         await erase(m);
         await messaging.recordSecretMessage(by);
         await adapter.send(m.chat, { markdown: STALE });

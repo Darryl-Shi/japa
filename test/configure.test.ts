@@ -50,14 +50,14 @@ async function demoContext(home: string) {
 const readSettings = (home: string) => JSON.parse(readFileSync(join(home, "settings.json"), "utf8"));
 const readSetup = (home: string) => JSON.parse(readFileSync(join(home, "setup.json"), "utf8"));
 
-test("configurable lists what needs the user -- brave, google, parallel, telegram, demo -- and not web (no key), the desktop (all defaults) or sqlite", async () => {
+test("configurable lists integrations needing the user and not web (no key), the desktop (all defaults) or sqlite", async () => {
   const ctx = await demoContext(tempHome());
 
   const names = configurable(ctx.extensions)
     .map((e) => e.name)
     .sort();
 
-  expect(names).toEqual(["brave", "demo", "google", "parallel", "telegram"]);
+  expect(names).toEqual(["brave", "demo", "discord", "google", "parallel", "telegram"]);
 });
 
 test("configuring demo writes its secret and typed settings", async () => {

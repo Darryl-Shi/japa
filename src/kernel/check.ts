@@ -112,10 +112,14 @@ async function smokeLoad(name: string, dir: string, extension: JapaExtension): P
   try {
     const daemon = await boot({ home, extensionDirs: [packaged, join(dir, "extensions")], extensions: [kit.extension, extension] });
     const status = daemon.status();
-    if (!status.extensions.some((e) => e.name === name)) problems.push("did not load");
+    const loaded = status.extensions.find((e) => e.name === name);
+    if (!loaded) problems.push("did not load");
     // Its own errors, not the kernel's (`sandbox`, where jobs can't run), whatever it's called.
     problems.push(...status.errors.filter((e) => e.name === name && !isKernelError(e)).map((e) => e.error));
-    if (!daemon.capabilities().includes(`- ${name}: `)) problems.push("missing from the capabilities");
+    // The smoke home has no credentials. Only configured extensions should reach the CoS.
+    const listed = daemon.capabilities().includes(`- ${name}: `);
+    if (loaded?.state === "on" && !listed) problems.push("missing from the capabilities");
+    if (loaded?.state === "not set up" && listed) problems.push("unconfigured extension listed in the capabilities");
     const tools = daemon.registry.snapshot().tools();
     for (const { tool } of tools.filter((t) => t.extension.name === name)) {
       for (const other of tools.filter((t) => t.tool.name === tool.name && t.extension.name !== name)) {

@@ -110,7 +110,7 @@ async function rerun(ctx: SetupContext, p: Prompter, o: SetupOptions): Promise<v
       "What would you like to change?",
       [
         { label: "Model and sign-in", value: "Models", hint: "the AI provider and model japa runs on" },
-        { label: "Integrations", value: "Extensions", hint: "Telegram, web search, the desktop, ..." },
+        { label: "Integrations", value: "Extensions", hint: "Telegram, Discord, web search, the desktop, ..." },
         { label: "Web UI", value: "WebUI", hint: "the browser chat: on/off, address, port, host names" },
         { label: "Background service", value: "Service" },
         { label: "Done", value: "Done" },

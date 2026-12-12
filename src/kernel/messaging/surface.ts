@@ -144,11 +144,21 @@ export async function startMessaging(
     }
     const by = `${adapter.name}:${m.id}`;
     if ((await messaging.secretFulfilledBy()) === by) {
-      await adapter.delete(m.chat, m.messageId).catch(() => {}); // a secret delivered again
+      if (m.secretForm === undefined) await adapter.delete(m.chat, m.messageId).catch(() => {});
       return;
     }
     if (await prompts.reply(m, by)) return;
+    // A closed or superseded form must never reach a different setting or the conversation.
+    if (m.secretForm !== undefined) {
+      if (m.secretForm === menu.pendingForm() && menu.pendingInput() && m.text !== undefined) await menu.input(m);
+      else await adapter.send(m.chat, { markdown: EXPIRED });
+      return;
+    }
     if (menu.pendingInput() && m.text !== undefined) {
+      if (menu.pendingForm()) {
+        await adapter.send(m.chat, { markdown: "Use Enter secret or Cancel. If you pasted a secret, delete your message." });
+        return;
+      }
       await menu.input(m);
       return;
     }
