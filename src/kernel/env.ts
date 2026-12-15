@@ -1,4 +1,4 @@
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { type ConversationId, type HarnessOptions, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
 import { err, type ExecutionEnv, ExecutionError, FileError } from "@earendil-works/pi-durable/env";
 import type { EnvironmentAdapter } from "./contracts.ts";
@@ -21,9 +21,12 @@ const ACCESS: Record<Exclude<keyof ExecutionEnv, "id" | "cwd">, "read" | "write"
   appendFile: "write",
   truncateFile: "write",
   flushFile: "write",
+  flushDir: "write",
   renameFile: "write",
   fileInfo: "read",
   listDir: "read",
+  listFiles: "read",
+  openFileSearch: "read",
   openDirReader: "read",
   watch: "pass",
   canonicalPath: "read",

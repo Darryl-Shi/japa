@@ -1,6 +1,7 @@
 // The `google_request` tool: any Google REST call the other tools don't cover, limited to Google's API hosts so the
 // bearer token goes nowhere else (spec §4.4).
-import { StringEnum, type Static } from "@earendil-works/pi-ai";
+import { StringEnum } from "../../src/kernel/schema.ts";
+import { type Static } from "typebox";
 import { Type } from "../../src/sdk.ts";
 import type { Api } from "./api.ts";
 

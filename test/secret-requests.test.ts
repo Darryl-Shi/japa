@@ -1,6 +1,7 @@
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import type { FauxProviderHandle } from "@earendil-works/pi-ai";
-import { type AgentEvent, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
+import { ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
+import { type AgentEvent } from "../src/kernel/events.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";

@@ -1,5 +1,5 @@
-import { defineTool } from "@earendil-works/pi-durable";
-import { Type } from "@earendil-works/pi-ai";
+import { defineTool } from "../src/kernel/tools.ts";
+import { Type } from "typebox";
 import { expect, test } from "vitest";
 import { validateExtension } from "../src/kernel/extension.ts";
 import { schemaProblems } from "../src/kernel/tool-schema.ts";

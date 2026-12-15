@@ -23,7 +23,9 @@ test.skipIf(NO_BWRAP)("queued jobs start in order, one at a time", async () => {
   });
   let most = 0;
   const watch = (await daemon.harness.watchDoc(JobsDoc, ROOT_CONVERSATION_ID, ctx))!;
-  watch.start(async (doc) => {
+  watch.start(async (call) => {
+    if (call.kind !== "value" || call.retired) return;
+    const doc = call.value;
     most = Math.max(most, Object.values(doc!.jobs).filter((j) => j.status === "running").length);
   });
 

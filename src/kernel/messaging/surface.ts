@@ -49,6 +49,7 @@ export const MessagingDoc = defineDoc<{
   kind: "japa.messaging",
   version: 1,
   scope: "conversation",
+  checkpointWhen: () => false,
   history: "latest",
   fork: "initial",
   initial: () => ({ cursors: {} }),

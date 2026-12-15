@@ -1,4 +1,5 @@
-import type { AuthInteraction, TSchema } from "@earendil-works/pi-ai";
+import type { AuthInteraction } from "@earendil-works/pi-ai";
+import type { TSchema } from "typebox";
 import type { AnyTask, HookRegistration, JsonObject, PromptSection, Wrap } from "@earendil-works/pi-durable";
 import { CONTRACTS, type Dispose, type KernelContext } from "./contracts.ts";
 

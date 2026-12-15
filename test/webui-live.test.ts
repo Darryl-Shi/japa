@@ -1,4 +1,5 @@
-import type { AgentEvent, EntryId } from "@earendil-works/pi-durable";
+import type { EntryId } from "@earendil-works/pi-durable";
+import type { AgentEvent } from "../src/kernel/events.ts";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

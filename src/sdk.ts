@@ -1,8 +1,6 @@
 // Public API for extension authors, imported as "japa/sdk".
 export {
-  defineDoc,
   defineTask,
-  defineTool,
   GenerationTask,
   hook,
   ROOT_CONVERSATION_ID,
@@ -10,7 +8,8 @@ export {
   ToolTask,
   wrapTool,
 } from "@earendil-works/pi-durable";
-export { Type } from "@earendil-works/pi-ai";
+export { defineTool } from "./kernel/tools.ts";
+export { Type } from "typebox";
 export type { AuthEvent, AuthInteraction, AuthPrompt } from "@earendil-works/pi-ai";
 // For a `provider` contribution: pi-ai's provider builder, API key auth, the API implementations (each loaded on first
 // use), and what wrapping their streams takes (to retry, say).
@@ -83,3 +82,6 @@ export {
   type TranscriptLine,
   type TranscriptState,
 } from "./kernel/transcript.ts";
+
+export { defineDoc } from "./kernel/documents.ts";
+export type { AgentEvent } from "./kernel/events.ts";

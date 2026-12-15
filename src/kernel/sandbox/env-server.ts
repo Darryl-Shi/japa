@@ -55,10 +55,10 @@ async function answer({ id, cwd, handle, method, args, aborted }: RpcRequest) {
     if (target === undefined) {
       // A closed handle: closing again does nothing, any other call fails as on a closed reader.
       const closed = { ok: false, error: { $error: "FileError", code: "invalid", message: "Closed" } };
-      return send({ id, result: method === "close" ? undefined : closed });
+      return send({ id, result: method === "close" || method === "stop" ? undefined : closed });
     }
     const result = await target[method]!(...(decode(args, id, context) as unknown[]), context);
-    if (method === "close") handles.delete(handle!);
+    if (method === "close" || method === "stop") handles.delete(handle!);
     send({ id, result: encode(result, context) });
   } catch (error) {
     send({ id, thrown: (error as Error).message });

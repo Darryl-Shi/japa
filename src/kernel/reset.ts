@@ -38,8 +38,8 @@ export async function watchResets(
   onReset: () => Promise<void>,
 ): Promise<{ stop(): Promise<void> }> {
   const watch = (await harness.watchDoc(LiveDoc, root.id, ctx))!;
-  watch.start(async (live) => {
-    if (live?.run !== undefined) return;
+  watch.start(async (call) => {
+    if (call.kind !== "value" || call.retired || call.value.run !== undefined) return;
     try {
       if (await resetRoot(root)) await onReset();
     } catch {

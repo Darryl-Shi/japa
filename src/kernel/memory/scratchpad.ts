@@ -10,6 +10,7 @@ export const ScratchpadDoc = defineDoc<Scratchpad>({
   kind: "japa.scratchpad",
   version: 1,
   scope: "conversation",
+  checkpointWhen: () => false,
   history: "latest",
   fork: "initial",
   initial: () => ({ nextId: 1, pages: [] }),

@@ -102,7 +102,7 @@ export async function watchReplies(
     }
   }
   // One pump at a time, after the setup below; wakes while one is queued fold into it.
-  let running: Promise<void>;
+  let running: Promise<void> = Promise.resolve();
   let queued = false;
   function wake() {
     if (queued) return;
@@ -113,11 +113,11 @@ export async function watchReplies(
     });
   }
 
-  const unsubscribe = harness.subscribeCommits(({ changes }) => {
+  const unsubscribe = harness.observeCommits({ advance: ({ changes }) => {
     for (const change of changes) {
       if (change.type === "entry" && change.value.conversationId === root.id) wake();
     }
-  });
+  }, end: () => {} }).detach;
   running = (async () => {
     last = after !== undefined ? Number(after) : ((await root.entries({}, 1, undefined, ctx)).items[0]?.id ?? 0);
     const req = index.latestRequestIdAtOrBefore(last as EntryId);

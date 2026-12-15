@@ -1,5 +1,5 @@
 import { fauxAssistantMessage, fauxText } from "@earendil-works/pi-ai";
-import type { AgentEvent } from "@earendil-works/pi-durable";
+import type { AgentEvent } from "../src/kernel/events.ts";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";

@@ -1,5 +1,5 @@
 // The desktop lock: jobs act on the desktop one at a time.
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import { setTimeout as sleep } from "node:timers/promises";
 import { defineDoc, JobDoc, JobsDoc, ROOT_CONVERSATION_ID } from "../../src/sdk.ts";
@@ -9,6 +9,7 @@ export const LockDoc = defineDoc<{ job?: string }>({
   kind: "japa.desktop-lock",
   version: 1,
   scope: "conversation",
+  checkpointWhen: () => false,
   history: "latest",
   fork: "initial",
   initial: () => ({}),

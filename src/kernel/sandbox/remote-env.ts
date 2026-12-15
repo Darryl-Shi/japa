@@ -1,6 +1,6 @@
 // An out-of-process ExecutionEnv: a client of `env-server.ts`, which runs NodeExecutionEnv in another process (a job's
 // sandbox).
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { err, type ExecutionEnv, ExecutionError, FileError } from "@earendil-works/pi-durable/env";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
@@ -36,7 +36,7 @@ type Request = { context: Context; resolve(value: unknown): void; reject(error: 
 /** What a failed call answers: `cleanup` and `close` return nothing, `exec` an ExecutionError, the rest a FileError. */
 function failure(method: string, error: unknown) {
   const message = (error as Error).message;
-  if (method === "cleanup" || method === "close") return undefined;
+  if (method === "cleanup" || method === "close" || method === "stop") return undefined;
   return err(method === "exec" ? new ExecutionError("unknown", message) : new FileError("unknown", message));
 }
 
@@ -72,7 +72,7 @@ export function startEnvServer(
   const lost = o.lost ?? LOST;
   const child = spawn(command[0]!, command.slice(1), { stdio: ["pipe", "pipe", "pipe"], env: o.env });
   const requests = new Map<number, Request>();
-  /** Maps a `watch` handle id to its active `requests` entry id so `handle.close()` frees it. */
+  /** Maps a `watch` handle id to its active `requests` entry id so `handle.stop()` frees it. */
   const watchHandles = new Map<number, number>();
   let lastId = 0;
   let lastStderr = "";
@@ -105,7 +105,7 @@ export function startEnvServer(
       for (const m of methods) {
         handle[m] = (...args: unknown[]) => {
           const result = invoke(async () => server, () => ({ handle: $handle }), m, args);
-          if (m === "close") {
+          if (m === "close" || m === "stop") {
             const watchRequestId = watchHandles.get($handle);
             if (watchRequestId !== undefined) {
               watchHandles.delete($handle);
@@ -161,7 +161,7 @@ export function startEnvServer(
         signal?.addEventListener("abort", cancel);
       }).finally(() => {
         signal?.removeEventListener("abort", cancel);
-        // A watcher's callback is called until `handle.close()` is called.
+        // A watcher's callback is called until `handle.stop()` is called.
         if (method !== "watch") requests.delete(id);
       });
     },

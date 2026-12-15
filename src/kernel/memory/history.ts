@@ -1,4 +1,4 @@
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { type Conversation, type EntryId, type EntryRecord, ResetEntry } from "@earendil-works/pi-durable";
 import type { Job } from "../jobs/state.ts";
 import { originOf } from "../origin.ts";

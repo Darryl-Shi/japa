@@ -2,8 +2,9 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
-import { type ToolResultMessage, Type } from "@earendil-works/pi-ai";
-import { defineTool } from "@earendil-works/pi-durable";
+import { type ToolResultMessage } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
+import { defineTool } from "./tools.ts";
 import type { OutgoingFile } from "./contracts.ts";
 import { humanSize, mimeFromName } from "./files.ts";
 

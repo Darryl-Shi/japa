@@ -1,7 +1,7 @@
 // Extension availability (design spec §2.1): an extension is configured when every secret `japa setup` asks for
 // is stored and every required setting is saved, and available ("on") when it is configured and not turned off
 // with `settings.extensions.<name>.enabled: false`.
-import type { TSchema } from "@earendil-works/pi-ai";
+import type { TSchema } from "typebox";
 import type { JsonObject } from "@earendil-works/pi-durable";
 import { askedSecretNames, type JapaExtension } from "./extension.ts";
 import { settingsSchema } from "./settings-tools.ts";

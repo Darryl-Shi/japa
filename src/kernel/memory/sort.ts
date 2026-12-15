@@ -1,5 +1,6 @@
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import { type Models, Type } from "@earendil-works/pi-ai";
+import { type Models } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import {
   type Conversation,
   defineTask,

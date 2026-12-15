@@ -1,5 +1,4 @@
 import type {
-  AgentEvent,
   EntryId,
   JsonObject,
   ModelRef,
@@ -7,8 +6,10 @@ import type {
   ToolExecutionResult,
   UserInput,
 } from "@earendil-works/pi-durable";
+import type { AgentEvent } from "./events.ts";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
-import type { AuthInteraction, MutableModels, Provider, TSchema } from "@earendil-works/pi-ai";
+import type { AuthInteraction, MutableModels, Provider } from "@earendil-works/pi-ai";
+import type { TSchema } from "typebox";
 import type { ExtensionState } from "./availability.ts";
 import type { Change } from "./changes.ts";
 import type { Job } from "./jobs/state.ts";

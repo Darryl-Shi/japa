@@ -1,5 +1,6 @@
-import { StringEnum, Type } from "@earendil-works/pi-ai";
-import { defineTool } from "@earendil-works/pi-durable";
+import { StringEnum } from "./schema.ts";
+import { Type } from "typebox";
+import { defineTool } from "./tools.ts";
 import { type Commit, logChange } from "./changes.ts";
 import { KEBAB_CASE } from "./extension.ts";
 import type { LoadError } from "./loader.ts";

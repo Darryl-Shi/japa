@@ -1,6 +1,7 @@
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import { type ModelRef, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
-import { envApiKeyAuth, type FauxProviderHandle, StringEnum } from "@earendil-works/pi-ai";
+import { envApiKeyAuth, type FauxProviderHandle } from "@earendil-works/pi-ai";
+import { StringEnum } from "../src/kernel/schema.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -1309,7 +1310,7 @@ describe("extensions", { timeout: 60_000 }, () => {
     // A text setting keeps exactly what was typed, even when it reads as JSON.
     const label = async () => {
       const got = await hook.messaging!.tool("settings_get", { path: "extensions.demo.label" });
-      return (got!.content![0] as { text: string }).text;
+      return (got!.output![0] as { text: string }).text;
     };
     for (const text of ["12345678901234567890", "1e3", "1.50", "null", '"quoted"']) {
       await open("demo");

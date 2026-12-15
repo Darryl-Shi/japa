@@ -1,6 +1,5 @@
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
 import {
-  type AgentEvent,
   type Conversation,
   type ConversationId,
   createRegistry,
@@ -13,8 +12,9 @@ import {
   ROOT_CONVERSATION_ID,
   type Storage,
   type ToolExecutionApi,
-  watchEvents,
 } from "@earendil-works/pi-durable";
+import { type AgentEvent } from "./events.ts";
+import { watchEvents } from "./events.ts";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { createModels, type Models } from "@earendil-works/pi-ai";
 import { mkdirSync } from "node:fs";
@@ -262,13 +262,15 @@ export async function boot(options: BootOptions): Promise<Daemon> {
     const runTool: MessagingContext["tool"] = async (name, args) => {
       const api = { commit: root.commit.bind(root), snapshot: opened.snapshot.bind(opened) };
       const found = registry.snapshot().tools().find((t) => t.tool.name === name);
-      return found?.tool.execute(args, api as unknown as ToolExecutionApi, ctx);
+      const result = await found?.tool.execute(args, api as unknown as ToolExecutionApi, ctx);
+      if (result?.kind !== undefined) throw new Error(`Tool ${name} parked outside the Harness`);
+      return result;
     };
     /** The text reply of tool `name`, `No tool <name>.` without one. */
     const toolText = async (name: string, args: JsonObject) => {
       const result = await runTool(name, args);
       if (result === undefined) return `No tool ${name}.`;
-      return (result.content?.[0] as { text?: string } | undefined)?.text ?? "";
+      return (result.output?.[0] as { text?: string } | undefined)?.text ?? "";
     };
     const messaging: MessagingContext = {
       cursor: async (adapter) => (await opened.snapshot(MessagingDoc, root.id, ctx))?.cursors[adapter],
@@ -486,7 +488,7 @@ export async function boot(options: BootOptions): Promise<Daemon> {
             // Each batch comes with the sources of its user entries (see `SurfaceContext.root.events`).
             const sources = await watchSources(opened, store, home, submissions);
             try {
-              const stream = await watchEvents(opened, ROOT_CONVERSATION_ID, ctx);
+              const stream = await watchEvents(root, ctx);
               const snapshot = [await withHistory(stream.snapshot)];
               listener(snapshot, await sources.of(snapshot));
               stream.start(async (events) => {
@@ -509,7 +511,9 @@ export async function boot(options: BootOptions): Promise<Daemon> {
         jobs: async (listener) => {
           const watch = (await opened.watchDoc(JobsDoc, ROOT_CONVERSATION_ID, ctx))!;
           listener(byId(watch.value!.jobs));
-          watch.start(async (doc) => listener(byId(doc!.jobs)));
+          watch.start(async (call) => {
+            if (call.kind === "value" && !call.retired) listener(byId(call.value.jobs));
+          });
           return {
             stop: async () => {
               await watch.stop();
@@ -520,7 +524,9 @@ export async function boot(options: BootOptions): Promise<Daemon> {
           pending: async (listener) => {
             const watch = (await opened.watchDoc(SecretRequestsDoc, ROOT_CONVERSATION_ID, ctx))!;
             listener(watch.value!.pending);
-            watch.start(async (doc) => listener(doc!.pending));
+            watch.start(async (call) => {
+              if (call.kind === "value" && !call.retired) listener(call.value.pending);
+            });
             return {
               stop: async () => {
                 await watch.stop();

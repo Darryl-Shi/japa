@@ -1,7 +1,10 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type Models, StringEnum, type TSchema, Type, validateToolArguments } from "@earendil-works/pi-ai";
+import { type Models, validateToolArguments } from "@earendil-works/pi-ai";
+import { StringEnum } from "./schema.ts";
+import { type TSchema } from "typebox";
+import { Type } from "typebox";
 import type { JsonObject, ModelRef } from "@earendil-works/pi-durable";
 import { message } from "./loader.ts";
 

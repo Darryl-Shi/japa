@@ -25,6 +25,7 @@ export const MemoryDoc = defineDoc<Memory>({
   kind: "japa.memory",
   version: 3,
   scope: "conversation",
+  checkpointWhen: () => false,
   history: "latest",
   fork: "initial",
   initial: () => ({ nextId: 1, facts: [], sorted: true }), // a fresh install has nothing to sort

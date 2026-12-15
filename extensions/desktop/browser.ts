@@ -1,5 +1,5 @@
 // The `browser` tool: the desktop's Chromium, driven through its accessibility tree over CDP.
-import { StringEnum } from "@earendil-works/pi-ai";
+import { StringEnum } from "../../src/kernel/schema.ts";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 import type { Browser, BrowserContext, Dialog, Page } from "playwright-core";
 import { defineTool, Type } from "../../src/sdk.ts";

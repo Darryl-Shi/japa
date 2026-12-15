@@ -34,7 +34,7 @@ export type SubmissionIndex = {
 };
 
 /**
- * Tracks all root input submissions (`entryId -> requestId`) via one initial scan plus `subscribeCommits`, shared across
+ * Tracks all root input submissions (`entryId -> requestId`) via one initial scan plus `observeCommits`, shared across
  * `watchSources`, `watchReplies`, `history`, and `job_start`.
  */
 export async function createSubmissionIndex(harness: Harness, storage: Storage): Promise<SubmissionIndex> {
@@ -55,11 +55,11 @@ export async function createSubmissionIndex(harness: Harness, storage: Storage):
       });
     return scanning;
   };
-  const unsubscribe = harness.subscribeCommits(({ changes }) => {
+  const unsubscribe = harness.observeCommits({ advance: ({ changes }) => {
     for (const change of changes) {
       if (change.type === "submission" && change.value.conversationId === ROOT_CONVERSATION_ID) record(change.value);
     }
-  });
+  }, end: () => {} }).detach;
   try {
     await scan();
   } catch (error) {

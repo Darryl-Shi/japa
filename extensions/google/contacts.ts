@@ -1,6 +1,7 @@
 // The `contacts` tool: searching, reading, creating and changing the user's Google Contacts through the People API
 // (spec §4.4).
-import { StringEnum, type Static } from "@earendil-works/pi-ai";
+import { StringEnum } from "../../src/kernel/schema.ts";
+import { type Static } from "typebox";
 import { Type } from "../../src/sdk.ts";
 import { type Api, GoogleError } from "./api.ts";
 

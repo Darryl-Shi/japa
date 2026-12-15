@@ -27,7 +27,7 @@ const GENERAL = [
 /** Changes listed under Recent changes. */
 const RECENT = 10;
 
-const textOf = (result: ToolExecutionResult | undefined) => (result!.content![0] as { text: string }).text;
+const textOf = (result: ToolExecutionResult | undefined) => (result!.output![0] as { text: string }).text;
 const refText = (ref: ModelRef | undefined) => (ref === undefined ? undefined : `${ref.provider}/${ref.modelId}`);
 
 /** The /settings menu: its home, Settings, leading to Models, Extensions, Schedules, General and Recent changes. */

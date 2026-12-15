@@ -1,5 +1,6 @@
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import { type AgentEvent, CompactionEntry } from "@earendil-works/pi-durable";
+import { CompactionEntry } from "@earendil-works/pi-durable";
+import { type AgentEvent } from "../src/kernel/events.ts";
 import { expect, test, vi } from "vitest";
 import { connect } from "../extensions/gateway/client.ts";
 import { applyEvents, type Line, lineText, type Transcript } from "../extensions/gateway/transcript.ts";

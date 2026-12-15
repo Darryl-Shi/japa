@@ -1,4 +1,4 @@
-import type { JsonValue } from "@earendil-works/chord";
+import type { JsonValue } from "@earendil-works/chord/json";
 import { defineDoc, type JsonObject, ROOT_CONVERSATION_ID, type Tx } from "@earendil-works/pi-durable";
 
 /** A settings path and its user value before the change; `before` is absent when the path was not set. */
@@ -18,6 +18,7 @@ export const ChangesDoc = defineDoc<{ nextId: number; changes: Change[] }>({
   kind: "japa.changes",
   version: 1,
   scope: "conversation",
+  checkpointWhen: () => false,
   history: "latest",
   fork: "initial",
   initial: () => ({ nextId: 1, changes: [] }),

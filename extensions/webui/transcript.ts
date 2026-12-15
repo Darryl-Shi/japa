@@ -1,6 +1,7 @@
 // The root conversation as the web UI shows it, projecting kernel transcript events into UI lines with opaque file refs.
 import { statSync } from "node:fs";
-import type { AgentEvent, EntryId } from "@earendil-works/pi-durable";
+import type { EntryId } from "@earendil-works/pi-durable";
+import type { AgentEvent } from "../../src/kernel/events.ts";
 import {
   applyTranscriptEvents,
   emptyTranscriptState,
