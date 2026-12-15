@@ -1,7 +1,13 @@
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import type { JsonObject, ToolExecutionApi, ToolExecutionResult, ToolRegistration } from "@earendil-works/pi-durable";
 import type { KernelContext } from "../src/kernel/contracts.ts";
-import { type Desktop, type DesktopConfig, type Docker, type ExecResult, PROBE } from "../extensions/desktop/container.ts";
+import {
+  type Desktop,
+  type DesktopConfig,
+  type Docker,
+  type ExecResult,
+  PROBE,
+} from "../extensions/desktop/container.ts";
 import { vi } from "vitest";
 import { tempHome } from "./helpers.ts";
 
@@ -138,12 +144,14 @@ export function fakeApi({ conversationId = 7, job = "1", docs = {} as Record<str
   return { api: api as unknown as ToolExecutionApi, docs };
 }
 
-export function run(tool: ToolRegistration, args: object, api: ToolExecutionApi, signal?: AbortSignal) {
-  return tool.execute(args, api, signal ? withAbortSignal(signal, BACKGROUND_CONTEXT) : BACKGROUND_CONTEXT);
+export async function run(tool: ToolRegistration, args: object, api: ToolExecutionApi, signal?: AbortSignal) {
+  const result = await tool.execute(args, api, signal ? withAbortSignal(signal, BACKGROUND_CONTEXT) : BACKGROUND_CONTEXT);
+  if (result.kind !== undefined) throw new Error("Unexpected parked desktop call");
+  return { ...result, content: result.output ?? [] };
 }
 
 export function resultText(result: ToolExecutionResult) {
-  return result.content!.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
+  return result.output!.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
 }
 
 /** A duck-typed playwright `Locator` matching `count` elements; its actions are spies. */

@@ -1,4 +1,5 @@
-import type { AgentEvent, EntryId, EntryRecord } from "@earendil-works/pi-durable";
+import type { EntryId, EntryRecord } from "@earendil-works/pi-durable";
+import type { AgentEvent } from "./events.ts";
 import type { InputSource } from "./contracts.ts";
 import { sentUserMessage } from "./message-user.ts";
 import { sentFile } from "./send-file.ts";
@@ -140,7 +141,7 @@ export function applyTranscriptEvents(
           lines.push(...next.lines);
           humanTurn = next.humanTurn;
         }
-        state = { lines, streaming: "", busy: e.run !== undefined, humanTurn };
+        state = { lines, streaming: e.generation?.message ? textOf(e.generation.message.content) : "", busy: e.run !== undefined, humanTurn };
         break;
       }
       case "message_start":

@@ -1,6 +1,7 @@
 // The `drive` tool: search, read files as text, download and upload, folders, moving, renaming, sharing and trashing
 // (spec §4.4).
-import { StringEnum, type Static } from "@earendil-works/pi-ai";
+import { StringEnum } from "../../src/kernel/schema.ts";
+import { type Static } from "typebox";
 import { extname } from "node:path";
 import { Type } from "../../src/sdk.ts";
 import { type Api, GoogleError } from "./api.ts";

@@ -1,5 +1,6 @@
-import { type ToolResultMessage, Type } from "@earendil-works/pi-ai";
-import { defineTool } from "@earendil-works/pi-durable";
+import { type ToolResultMessage } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
+import { defineTool } from "./tools.ts";
 
 export type OutgoingUserMessage = { text: string; urgent?: boolean };
 

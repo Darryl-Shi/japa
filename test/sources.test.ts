@@ -1,5 +1,6 @@
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import { type AgentEvent, type EntryId, UserEntry } from "@earendil-works/pi-durable";
+import { type EntryId, UserEntry } from "@earendil-works/pi-durable";
+import { type AgentEvent } from "../src/kernel/events.ts";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { reportText } from "../src/kernel/jobs/state.ts";

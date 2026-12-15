@@ -1,5 +1,6 @@
 // The `tasks` tool: the user's Google Tasks lists, and listing, adding, changing and deleting their tasks (spec §4.4).
-import { StringEnum, type Static } from "@earendil-works/pi-ai";
+import { StringEnum } from "../../src/kernel/schema.ts";
+import { type Static } from "typebox";
 import { Type } from "../../src/sdk.ts";
 import { type Api, GoogleError } from "./api.ts";
 

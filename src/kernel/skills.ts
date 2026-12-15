@@ -1,5 +1,6 @@
-import { Type } from "@earendil-works/pi-ai";
-import { defineExtension, defineTool, type Extension, section } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
+import { defineExtension, type Extension, section } from "@earendil-works/pi-durable";
+import { defineTool } from "./tools.ts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parseFrontmatter } from "./frontmatter.ts";

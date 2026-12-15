@@ -1,5 +1,6 @@
-import { Type } from "@earendil-works/pi-ai";
-import { defineTool, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
+import { ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
+import { defineTool } from "../tools.ts";
 import { JobsDoc } from "../jobs/state.ts";
 import { corpus, type History } from "./history.ts";
 import { findPage, type Page, ScratchpadDoc, writePage } from "./scratchpad.ts";

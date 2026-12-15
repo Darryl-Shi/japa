@@ -1,11 +1,5 @@
-import {
-  type AgentEvent,
-  type EntryId,
-  type EntryRecord,
-  type Harness,
-  type Storage,
-  UserEntry,
-} from "@earendil-works/pi-durable";
+import { type EntryId, type EntryRecord, type Harness, type Storage, UserEntry } from "@earendil-works/pi-durable";
+import { type AgentEvent } from "./events.ts";
 import type { InputSource } from "./contracts.ts";
 import { sourceOf } from "./origin.ts";
 import { createSubmissionIndex, type SubmissionIndex } from "./submissions.ts";

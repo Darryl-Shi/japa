@@ -18,6 +18,7 @@ const ScheduleDoc = defineDoc<{ nextId: number; schedules: Record<string, Schedu
   kind: "japa.schedules",
   version: 1,
   scope: "conversation",
+  checkpointWhen: () => false,
   history: "latest",
   fork: "initial",
   initial: () => ({ nextId: 1, schedules: {} }),
@@ -45,7 +46,10 @@ const ScheduleTask = defineTask<Input, State, null>({
     wait: async (task, runtime, context) => {
       const { id } = task.input;
       const schedule = (await runtime.snapshot(ScheduleDoc, ROOT_CONVERSATION_ID, context))?.schedules[id];
-      if (live(schedule, task.input)) await runtime.sleep(schedule.next, context);
+      if (live(schedule, task.input) && runtime.now() < schedule.next) {
+        await runtime.sleepUntil(schedule.next, { phase: "wait" }, context);
+        return;
+      }
       await runtime.commit(async (tx) => {
         const doc = await tx.doc(ScheduleDoc, ROOT_CONVERSATION_ID);
         const s = doc.schedules[id];

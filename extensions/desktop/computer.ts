@@ -1,5 +1,5 @@
 // The `computer` tool: mouse, keyboard, screenshots and clipboard on the desktop, through docker exec.
-import { StringEnum } from "@earendil-works/pi-ai";
+import { StringEnum } from "../../src/kernel/schema.ts";
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 import { setTimeout as sleep } from "node:timers/promises";
 import { defineTool, Type } from "../../src/sdk.ts";

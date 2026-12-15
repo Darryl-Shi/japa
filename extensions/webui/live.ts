@@ -1,6 +1,7 @@
 // The live hub: one watch each on the root conversation, the jobs and the pending secret requests, fanned out to every
 // open stream as a snapshot, then the smallest update per change.
-import type { AgentEvent, EntryId } from "@earendil-works/pi-durable";
+import type { EntryId } from "@earendil-works/pi-durable";
+import type { AgentEvent } from "../../src/kernel/events.ts";
 import type { InputSource, Job, SecretRequest, SurfaceContext } from "japa/sdk";
 import type { JobView, LiveEvent, SecretRequestView, Snapshot } from "./app/src/lib/protocol.ts";
 import { applyEvents, emptyTranscript, type FileRef, type Transcript } from "./transcript.ts";

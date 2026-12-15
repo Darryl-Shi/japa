@@ -1,8 +1,8 @@
 // The extensions step of `japa setup` (design spec §4.4): per-extension secrets and settings, prompted from the
 // manifest's declared `secrets` and settings schema, and the `setup.json` bookkeeping (§5.2) that lets
 // `japa update` announce new extensions, and secrets and settings a later manifest adds.
-import type { JsonValue } from "@earendil-works/chord";
-import type { TSchema } from "@earendil-works/pi-ai";
+import type { JsonValue } from "@earendil-works/chord/json";
+import type { TSchema } from "typebox";
 import type { JsonObject } from "@earendil-works/pi-durable";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

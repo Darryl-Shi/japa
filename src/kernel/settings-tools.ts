@@ -1,5 +1,8 @@
-import { type Models, type TSchema, Type } from "@earendil-works/pi-ai";
-import { configure, defineTool, type JsonObject, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
+import { type Models } from "@earendil-works/pi-ai";
+import { type TSchema } from "typebox";
+import { Type } from "typebox";
+import { configure, type JsonObject, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
+import { defineTool } from "./tools.ts";
 import { ChangesDoc, type Commit, type ConfigOp, logChange } from "./changes.ts";
 import type { JapaExtension } from "./extension.ts";
 import { message } from "./loader.ts";

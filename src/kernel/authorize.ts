@@ -1,5 +1,7 @@
-import { type AuthEvent, type AuthInteraction, type AuthPrompt, Type } from "@earendil-works/pi-ai";
-import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
+import { type AuthEvent, type AuthInteraction, type AuthPrompt } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
+import { type ToolRegistration } from "@earendil-works/pi-durable";
+import { defineTool } from "./tools.ts";
 import type { AuthorizeContext, JapaExtension } from "./extension.ts";
 import { message } from "./loader.ts";
 import { AUTHORIZE_SUFFIX } from "./secret-requests.ts";

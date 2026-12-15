@@ -17,7 +17,7 @@ export function schedulesMenu(nav: Nav, messaging: MessagingContext, home: Page)
   const run = (name: string, id: string) => async () => {
     const result = await messaging.tool(name, { id });
     if (result === undefined) throw new Error(`No tool ${name}.`);
-    return (result.content![0] as { text: string }).text;
+    return (result.output![0] as { text: string }).text;
   };
 
   // Page `page` of the list, built afresh each time it is shown.

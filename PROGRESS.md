@@ -1,3 +1,12 @@
+# Progress — Pi 1.10.0 (2026-12-15)
+
+- Pin Pi AI, Durable, TUI and Chord together at upstream stable 1.10.0 (previously locked to 1.0.4).
+- Keep the japa SDK's TypeBox builders, `content` tool results and optional document checkpoint policy compatible.
+- Project the surface protocol from public conversation watches; migrate commit observers, tagged watches,
+  scheduler sleeps and the sandbox filesystem/RPC methods.
+- Validation: full TypeScript/Svelte typecheck and production web build. No tests added or executed, as requested.
+- Deployment is separate: see `docs/pi-upgrade.md` for state migration and rollback requirements.
+
 # Progress — Discord DMs
 
 - [x] Packaged `discord` adapter: DM-only gateway, owner pairing, slash menus, typing, proactive messages and files.

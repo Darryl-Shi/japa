@@ -1,4 +1,4 @@
-import type { TSchema } from "@earendil-works/pi-ai";
+import type { TSchema } from "typebox";
 import type { ExtensionInfo, MessagingContext } from "../../contracts.ts";
 import { type Button, type Nav, PAGE, type Page } from "./nav.ts";
 

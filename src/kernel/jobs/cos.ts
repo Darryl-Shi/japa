@@ -1,9 +1,10 @@
-import { type Message, type Models, StringEnum, Type } from "@earendil-works/pi-ai";
+import { type Message, type Models } from "@earendil-works/pi-ai";
+import { StringEnum } from "../schema.ts";
+import { Type } from "typebox";
 import {
   type AgentChange,
   configure,
   defineExtension,
-  defineTool,
   type EntryId,
   type Extension,
   type ModelRef,
@@ -12,6 +13,7 @@ import {
   type Tx,
   UserEntry,
 } from "@earendil-works/pi-durable";
+import { defineTool } from "../tools.ts";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { originOf } from "../origin.ts";
 import { sandboxRefusal } from "../sandbox/jobs.ts";

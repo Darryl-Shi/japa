@@ -1,13 +1,13 @@
-import type { Context } from "@earendil-works/chord";
-import { Type } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
+import { Type } from "typebox";
 import {
   defineExtension,
-  defineTool,
   type Extension,
   ROOT_CONVERSATION_ID,
   section,
   type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
+import { defineTool } from "../tools.ts";
 import { type Job, JobDoc, JobsDoc } from "./state.ts";
 
 /** The worker's role; `<job id>` is replaced by its job's id when known. */

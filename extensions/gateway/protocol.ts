@@ -1,4 +1,5 @@
-import type { AgentEvent, EntryId } from "@earendil-works/pi-durable";
+import type { EntryId } from "@earendil-works/pi-durable";
+import type { AgentEvent } from "../../src/kernel/events.ts";
 import type { Socket } from "node:net";
 import { join } from "node:path";
 import type { InputSource, Job, SecretRequest, Status } from "../../src/sdk.ts";

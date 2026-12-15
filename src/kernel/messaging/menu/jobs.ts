@@ -62,7 +62,7 @@ async function runsOn(job: Job, messaging: MessagingContext): Promise<{ model: s
   let settings: Settings | undefined;
   try {
     const result = await messaging.tool("settings_get", {});
-    settings = JSON.parse((result?.content?.[0] as { text: string }).text) as Settings;
+    settings = JSON.parse((result?.output?.[0] as { text: string }).text) as Settings;
   } catch {}
   const ref = settings?.models?.worker ?? settings?.models?.cos;
   return {
